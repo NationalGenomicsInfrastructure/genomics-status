@@ -66,6 +66,8 @@ pip install -r requirements_dev.txt
 python setup.py install
 ```
 
+`python setup.py install` also installs what `requirements_no_deps.txt` lists, without their own dependencies (currently Yggdrasil, of which only the dependency-free `yggdrasil.contract` is used). To run from a checkout without installing the package, do that step by hand: `pip install --no-deps -r requirements_no_deps.txt`.
+
 <details>
 
 <summary>Troubleshoot issues on Apple Silicon installation</summary>

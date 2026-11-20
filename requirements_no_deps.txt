@@ -1,0 +1,5 @@
+# Installed without their own dependencies (pip install --no-deps -r requirements_no_deps.txt),
+# which setup.py does after installing the package.
+# Only yggdrasil.contract is used, and it needs nothing but the standard library.
+# This is not the unrelated "yggdrasil" on PyPI.
+yggdrasil @ git+https://github.com/NationalGenomicsInfrastructure/Yggdrasil.git@v0.6.0
