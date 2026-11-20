@@ -34,6 +34,7 @@ from status.config_handler import ConfigDataHandler
 from status.controls import ControlsHandler
 from status.data_deliveries_plot import DataDeliveryHandler, DeliveryPlotHandler
 from status.deliveries import DeliveriesPageHandler
+from status.demux_plans import DemuxPlanDataHandler
 from status.demux_sample_info import (
     DemuxConfigurationDetailHandler,
     DemuxConfigurationHandler,
@@ -394,6 +395,7 @@ class Application(tornado.web.Application):
             ),
             ("/api/v1/demux_configuration", DemuxConfigurationHandler),
             ("/api/v1/demux_configuration/([^/]*)$", DemuxConfigurationDetailHandler),
+            ("/api/v1/demux_plans/([^/]*)$", DemuxPlanDataHandler),
             ("/barcode", BarcodeHandler),
             ("/controls", ControlsHandler),
             ("/applications", ApplicationsHandler),
@@ -584,6 +586,7 @@ class Application(tornado.web.Application):
             tornado.autoreload.watch("design/clone_project.html")
             tornado.autoreload.watch("design/data_delivered_plot.html")
             tornado.autoreload.watch("design/deliveries.html")
+            tornado.autoreload.watch("design/demux_plans_tab.html")
             tornado.autoreload.watch("design/error_page.html")
             tornado.autoreload.watch("design/flowcell.html")
             tornado.autoreload.watch("design/flowcell_error.html")
