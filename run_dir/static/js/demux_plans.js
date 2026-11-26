@@ -19,16 +19,19 @@ const DEMUX_STEP_STYLES = {
     reused:      { label: 'Reused',      fill: '#cff4fc', stroke: '#0aa2c0' },
     failed:      { label: 'Failed',      fill: '#f8d7da', stroke: '#dc3545' },
     blocked:     { label: 'Blocked',     fill: '#ffe5d0', stroke: '#fd7e14' },
-    running:     { label: 'Running',     fill: '#cfe2ff', stroke: '#0d6efd' },
+    started:     { label: 'Started',     fill: '#cfe2ff', stroke: '#0d6efd' },
     pending:     { label: 'Pending',     fill: '#f8f9fa', stroke: '#adb5bd' },
     interrupted: { label: 'Interrupted', fill: '#fff3cd', stroke: '#cc9a06' },
     unreached:   { label: 'Unreached',   fill: '#e9ecef', stroke: '#6c757d' },
 };
 const DEMUX_STEP_STYLE_UNKNOWN = { label: 'No status', fill: '#ffffff', stroke: '#adb5bd' };
 
+// The databases Yggdrasil keeps its plan documents and status documents in
+const DEMUX_PLAN_DBS = { plans: 'yggdrasil_plans', ops: 'yggdrasil_ops' };
+
 const vDemuxPlans = {
     name: 'v-demux-plans',
-    props: ['flowcell_id'],
+    props: ['flowcell_id', 'statusdb_url'],
     data() {
         return {
             plan_data: null,
@@ -55,8 +58,21 @@ const vDemuxPlans = {
         failedSteps() {
             return this.steps.filter(step => step.display === 'failed');
         },
-        runningSteps() {
-            return this.steps.filter(step => step.display === 'running');
+        startedSteps() {
+            // Started and not yet ended when the status document was written
+            return this.steps.filter(step => step.display === 'started');
+        },
+        noAttemptText() {
+            const texts = {
+                no_observation: 'No attempt to run this plan has been observed.',
+                observation_unavailable: 'The status document could not be read from the database.',
+                observation_inspect_only: 'The status document has a schema version this page does not support, so it is not shown.',
+                observation_invalid: 'The status document is not structured as a status document, so it is not shown.',
+                legacy_projection: 'The status document predates attempts and describes no single attempt.',
+                lookup_impossible: 'The plan document does not record what is needed to find its status document.',
+            };
+            const reason = this.plan_data.observation;
+            return texts[reason] || `No attempt is shown (${reason}).`;
         },
         request() {
             return (this.plan_data && this.plan_data.request) || {};
@@ -247,6 +263,10 @@ const vDemuxPlans = {
         edgeSelected(edge) {
             return this.selected_step_id !== null && (edge.from === this.selected_step_id || edge.to === this.selected_step_id);
         },
+        statusdbLink(db, doc_id) {
+            // Same form as the flowcell's own StatusDB link
+            return `${this.statusdb_url}/_utils/index.html#/database/${db}/${encodeURIComponent(doc_id)}`;
+        },
         capitalize(text) {
             return text.charAt(0).toUpperCase() + text.slice(1);
         },
@@ -300,15 +320,15 @@ const vDemuxPlans = {
                     (looked for <code>{{ plan_data.plan_id }}</code>).
                 </div>
 
-                <div v-else-if="!plan_data.plan" class="alert alert-warning">
+                <div v-else-if="!plan_data.usable" class="alert alert-warning">
                     <h4>Plan document not interpreted</h4>
-                    <p>
-                        The plan document <code>{{ plan_data.plan_id }}</code> has
-                        <template v-if="plan_data.version_state === 'unversioned'">no schema version</template>
-                        <template v-else>schema version <code>{{ plan_data.schema_version }}</code></template>,
-                        which this page does not support. It is shown as stored.
+                    <p class="mb-0">
+                        The plan document <code>{{ plan_data.plan_id }}</code>
+                        <template v-if="plan_data.version_state === 'unversioned'">has no schema version, so this page does not interpret it.</template>
+                        <template v-else-if="plan_data.version_state !== 'supported'">has schema version <code>{{ plan_data.schema_version }}</code>, which this page does not support.</template>
+                        <template v-else>cannot be interpreted ({{ plan_data.unusable_reason }}).</template>
+                        <a :href="statusdbLink('${DEMUX_PLAN_DBS.plans}', plan_data.plan_id)" target="_blank" class="alert-link">Open it in StatusDB</a>.
                     </p>
-                    <pre class="mb-0" style="max-height: 500px; overflow: auto;">{{ pretty(plan_data.raw_plan) }}</pre>
                 </div>
 
                 <template v-else>
@@ -323,42 +343,14 @@ const vDemuxPlans = {
                             <table class="table table-bordered narrow-headers">
                                 <tbody>
                                 <tr class="darkth">
-                                    <th>Plan ID:</th>
-                                    <td><code>{{ plan_data.plan_id }}</code></td>
-                                </tr>
-                                <tr class="darkth">
-                                    <th>Approval:</th>
-                                    <td>
-                                        {{ plan_data.plan.status }}
-                                        <template v-if="plan_data.plan.approved_at">
-                                            at {{ formatTime(plan_data.plan.approved_at) }}<template v-if="plan_data.plan.approved_by"> by {{ plan_data.plan.approved_by }}</template>
-                                        </template>
-                                    </td>
-                                </tr>
-                                <tr class="darkth">
-                                    <th>Run requests:</th>
-                                    <td>
-                                        Requested run {{ plan_data.plan.run_token }}, last executed run {{ plan_data.plan.executed_run_token }}
-                                        <template v-if="plan_data.plan.run_requested_at">
-                                            (rerun requested {{ formatTime(plan_data.plan.run_requested_at) }}<template v-if="plan_data.plan.run_requested_by"> by {{ plan_data.plan.run_requested_by }}</template>)
-                                        </template>
-                                    </td>
-                                </tr>
-                                <tr class="darkth">
                                     <th>Planned:</th>
                                     <td>{{ formatTime(plan_data.plan.created_at) }}</td>
                                 </tr>
-                                <tr class="darkth">
-                                    <th>Last changed:</th>
-                                    <td>{{ formatTime(plan_data.plan.updated_at) }}</td>
-                                </tr>
-                                <tr class="darkth">
-                                    <th>Last executed:</th>
-                                    <td>{{ formatTime(plan_data.plan.last_executed_at) }}</td>
-                                </tr>
-                                <tr class="darkth">
-                                    <th>Failure policy:</th>
-                                    <td>{{ plan_data.plan.failure_policy || '-' }}</td>
+                                <tr v-if="plan_data.plan.run_requested_at" class="darkth">
+                                    <th>Rerun requested:</th>
+                                    <td>
+                                        {{ formatTime(plan_data.plan.run_requested_at) }}<template v-if="plan_data.plan.run_requested_by"> by {{ plan_data.plan.run_requested_by }}</template>
+                                    </td>
                                 </tr>
                                 <tr v-if="plan_data.preview.hpc_runfolder_path" class="darkth">
                                     <th>Run folder:</th>
@@ -368,37 +360,40 @@ const vDemuxPlans = {
                                     <th>Notes:</th>
                                     <td>{{ plan_data.plan.notes }}</td>
                                 </tr>
+                                <tr class="darkth">
+                                    <th>External Links:</th>
+                                    <td>
+                                        <a :href="statusdbLink('${DEMUX_PLAN_DBS.plans}', plan_data.plan_id)" target="_blank" class="btn btn-light btn-xs"
+                                            data-toggle="tooltip" title="Opens the plan document in StatusDB"><i class="fa fa-database"></i> StatusDB</a>
+                                    </td>
+                                </tr>
                                 </tbody>
                             </table>
                         </div>
 
                         <div class="col-lg-6">
                             <h4 class="mb-3">Latest observed attempt</h4>
-                            <div v-if="!attempt" class="alert alert-secondary">
-                                <template v-if="plan_data.snapshot_version_state && plan_data.snapshot_version_state !== 'supported'">
-                                    The status document has a schema version this page does not support, so it is not shown.
-                                </template>
-                                <template v-else>No attempt to run this plan has been observed.</template>
-                            </div>
+                            <div v-if="!attempt" class="alert alert-secondary">{{ noAttemptText }}</div>
                             <template v-else>
                                 <div v-if="attempt.relation === 'earlier_request'" class="alert alert-info">
-                                    This attempt ran request {{ attempt.run_token }}. Request {{ plan_data.plan.run_token }} has not started yet,
-                                    so the step states below are from the earlier attempt.
+                                    A rerun has been requested and has not started yet, so the step states below are from the previous attempt.
                                 </div>
                                 <div v-if="attempt.relation === 'other_generation'" class="alert alert-info">
                                     This attempt ran an earlier version of the plan. The plan has been regenerated since, so its step states are not shown.
                                 </div>
+                                <div v-if="attempt.relation === 'unknown'" class="alert alert-info">
+                                    The documents do not establish whether this attempt ran the current version of the plan, so its step states are not shown.
+                                </div>
                                 <table class="table table-bordered narrow-headers">
                                     <tbody>
-                                    <tr class="darkth">
-                                        <th>Execution ID:</th>
-                                        <td><code>{{ attempt.execution_id }}</code></td>
-                                    </tr>
                                     <tr class="darkth">
                                         <th>State:</th>
                                         <td>
                                             {{ attempt.state }}<template v-if="attempt.outcome">, outcome <strong>{{ attempt.outcome }}</strong></template>
                                             <template v-if="attempt.termination_reason"> ({{ attempt.termination_reason }})</template>
+                                            <div v-if="attempt.state === 'running'" class="text-muted small">
+                                                An attempt that was killed keeps showing as running until a new attempt starts.
+                                            </div>
                                         </td>
                                     </tr>
                                     <tr class="darkth">
@@ -412,22 +407,20 @@ const vDemuxPlans = {
                                             <template v-if="duration(attempt.started_at, attempt.ended_at)"> (took {{ duration(attempt.started_at, attempt.ended_at) }})</template>
                                         </td>
                                     </tr>
-                                    <tr v-if="runningSteps.length > 0" class="darkth">
-                                        <th>Running now:</th>
+                                    <tr v-if="startedSteps.length > 0" class="darkth">
+                                        <th>Started steps:</th>
                                         <td>
-                                            <div v-for="step in runningSteps" :key="step.step_id">
+                                            <div v-for="step in startedSteps" :key="step.step_id">
                                                 <a href="#" @click.prevent="selected_step_id = step.step_id">{{ step.name || step.step_id }}</a>
                                                 <span class="text-muted"> since {{ formatTime(step.ts) }}</span>
                                             </div>
                                         </td>
                                     </tr>
                                     <tr class="darkth">
-                                        <th>Status written:</th>
+                                        <th>External Links:</th>
                                         <td>
-                                            {{ formatTime(attempt.updated_at) }}
-                                            <div v-if="attempt.state === 'running'" class="text-muted small">
-                                                An attempt that was killed keeps showing as running until a new attempt starts.
-                                            </div>
+                                            <a :href="statusdbLink('${DEMUX_PLAN_DBS.ops}', plan_data.snapshot_id)" target="_blank" class="btn btn-light btn-xs"
+                                                data-toggle="tooltip" title="Opens the status document of this attempt in StatusDB"><i class="fa fa-database"></i> StatusDB</a>
                                         </td>
                                     </tr>
                                     </tbody>
@@ -479,7 +472,7 @@ const vDemuxPlans = {
                                     <rect :x="node.x" :y="node.y" rx="4" :width="${DEMUX_PLAN_GRAPH.nodeWidth}" :height="${DEMUX_PLAN_GRAPH.nodeHeight}"
                                         :fill="node.style.fill"
                                         :stroke="node.step.step_id === selected_step_id ? '#212529' : node.style.stroke"
-                                        :stroke-width="node.step.step_id === selected_step_id || node.step.display === 'running' ? 3 : 1"></rect>
+                                        :stroke-width="node.step.step_id === selected_step_id || node.step.display === 'started' ? 3 : 1"></rect>
                                     <text :x="node.x + ${DEMUX_PLAN_GRAPH.nodeWidth / 2}" :y="node.y + ${DEMUX_PLAN_GRAPH.nodeHeight / 2}"
                                         text-anchor="middle" dominant-baseline="middle">{{ nodeText(node.step) }}</text>
                                 </g>
@@ -510,7 +503,7 @@ const vDemuxPlans = {
                                         <th>State:</th>
                                         <td>
                                             {{ selectedStep.state || '-' }}<template v-if="selectedStep.outcome">, outcome {{ selectedStep.outcome }}</template>
-                                            <span v-if="plan_data.steps_source === 'report'" class="text-muted"> (from the report of the last finalized run)</span>
+                                            <div v-if="selectedStep.contradiction" class="text-danger small">{{ selectedStep.contradiction }}</div>
                                         </td>
                                     </tr>
                                     <tr class="darkth">
@@ -563,5 +556,16 @@ const vDemuxPlans = {
     `,
 };
 
+// Links from the flowcell list open this tab directly. Bootstrap is loaded
+// at the end of the page, so the tab can only be switched once it has loaded.
+window.addEventListener('load', () => {
+    if (window.location.hash === '#tab_demux_plans_content') {
+        document.querySelector('a[href="#tab_demux_plans_content"]').click();
+    }
+});
+
 const demux_plans_main = document.querySelector('#demux_plans_main');
-Vue.createApp(vDemuxPlans, { flowcell_id: demux_plans_main.dataset.flowcell }).mount(demux_plans_main);
+Vue.createApp(vDemuxPlans, {
+    flowcell_id: demux_plans_main.dataset.flowcell,
+    statusdb_url: demux_plans_main.dataset.statusdbUrl,
+}).mount(demux_plans_main);
