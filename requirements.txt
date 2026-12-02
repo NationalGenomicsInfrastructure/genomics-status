@@ -23,4 +23,5 @@ setuptools
 slack_sdk
 tornado>=6.0.2
 weasyprint>=68.0
+yggdrasil @ git+https://github.com/NationalGenomicsInfrastructure/Yggdrasil.git@v0.6.0
 Zenpy
