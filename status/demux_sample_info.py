@@ -1297,7 +1297,40 @@ class DemuxSampleInfoDataHandler(SafeHandler):
                             f"Error updating samplesheet settings for sample {sample_uuid} in lane {lane_key}"
                         )
 
-    def _generate_samplesheets(self, flowcell_id, calculated_lanes):
+    @staticmethod
+    def _without_date(samplesheet):
+        """A samplesheet with its Header Date left out, for comparing content."""
+        return {
+            **samplesheet,
+            "Header": {
+                key: value
+                for key, value in samplesheet.get("Header", {}).items()
+                if key != "Date"
+            },
+        }
+
+    def _keep_unchanged_dates(self, samplesheets, previous_samplesheets):
+        """Give each samplesheet whose content is unchanged its previous Date.
+
+        Downstream demultiplexing treats any change to a lane's samplesheet as a
+        reason to demultiplex the lane again, so only samplesheets that really
+        changed get a new Date.
+        """
+        previous_dates = []
+        for previous in previous_samplesheets or []:
+            date = previous.get("Header", {}).get("Date")
+            if date:
+                previous_dates.append((self._without_date(previous), date))
+        for samplesheet in samplesheets:
+            content = self._without_date(samplesheet)
+            for previous_content, date in previous_dates:
+                if previous_content == content:
+                    samplesheet["Header"]["Date"] = date
+                    break
+
+    def _generate_samplesheets(
+        self, flowcell_id, calculated_lanes, previous_samplesheets=None
+    ):
         """Generate Illumina v2 samplesheets grouped by lane and BCLConvert settings.
 
         Stage 3: Samplesheet Assembly - Groups samples by their samplesheet_settings
@@ -1307,6 +1340,8 @@ class DemuxSampleInfoDataHandler(SafeHandler):
         Args:
             flowcell_id: Flowcell identifier
             calculated_lanes: Dictionary of calculated lanes with sample data
+            previous_samplesheets: The samplesheets stored before this change;
+                any that is unchanged apart from its Date keeps that Date
 
         Returns:
             list: List of samplesheet dictionaries as structured JSON
@@ -1454,6 +1489,7 @@ class DemuxSampleInfoDataHandler(SafeHandler):
         # Sort by lane and settings index
         samplesheets.sort(key=lambda x: (int(x["lane"]), x["settings_index"]))
 
+        self._keep_unchanged_dates(samplesheets, previous_samplesheets)
         return samplesheets
 
     def _create_document(self, flowcell_id, metadata, uploaded_lims_info, timestamp):
@@ -1840,7 +1876,9 @@ class DemuxSampleInfoDataHandler(SafeHandler):
         # 6) Recalculate and regenerate samplesheets
         calculated_lanes = document.get("calculated", {}).get("lanes", {})
         self._recalculate_all_samplesheet_settings(calculated_lanes)
-        samplesheets = self._generate_samplesheets(flowcell_id, calculated_lanes)
+        samplesheets = self._generate_samplesheets(
+            flowcell_id, calculated_lanes, document.get("samplesheets")
+        )
         document["samplesheets"] = samplesheets
 
         # 7) If dry-run, return the merge preview
@@ -2488,7 +2526,7 @@ class DemuxSampleInfoDataHandler(SafeHandler):
             logging.debug(f"Generating samplesheets for flowcell {flowcell_id}")
             try:
                 samplesheets = self._generate_samplesheets(
-                    flowcell_id, calculated_lanes
+                    flowcell_id, calculated_lanes, document.get("samplesheets")
                 )
                 logging.debug(f"Generated {len(samplesheets)} samplesheets")
             except Exception as e:
@@ -2713,7 +2751,9 @@ class SampleDeleteHandler(DemuxSampleInfoDataHandler):
             # Regenerate samplesheets without the deleted sample
             calculated_lanes = document.get("calculated", {}).get("lanes", {})
 
-            samplesheets = self._generate_samplesheets(flowcell_id, calculated_lanes)
+            samplesheets = self._generate_samplesheets(
+                flowcell_id, calculated_lanes, document.get("samplesheets")
+            )
             document["samplesheets"] = samplesheets
 
             # Save the updated document back to the database
