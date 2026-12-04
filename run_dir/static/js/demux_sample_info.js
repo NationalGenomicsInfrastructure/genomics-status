@@ -2388,6 +2388,7 @@ const vDemuxSampleInfoEditor = {
             limsUrl: config.lims_url || '',
             flowcell_id: '',
             demux_data: null,
+            flowcell_page_url: null,  // URL of the flowcell QC page, when the flowcell has one
             editedData: {},  // Stores edited settings per sample: { lane: { uuid: settings_object } }
             error_messages: [],
             loading: false,
@@ -3496,6 +3497,7 @@ const vDemuxSampleInfoEditor = {
             axios.get(`/api/v1/demux_sample_info/${this.flowcell_id}`)
                 .then(response => {
                     this.demux_data = response.data;
+                    this.fetchFlowcellPageUrl(response.data.flowcell_id);
                     // Reset edited data
                     this.editedData = {};
                     this.selectedVersion = null; // Reset to latest
@@ -3514,6 +3516,28 @@ const vDemuxSampleInfoEditor = {
                     }
                     console.error(error);
                     this.loading = false;
+                });
+        },
+        /**
+         * Look up the flowcell QC page, whose URL holds the run date as well as the flowcell ID
+         * @param {string} flowcellId - The flowcell ID of the loaded demux sample info
+         */
+        fetchFlowcellPageUrl(flowcellId) {
+            this.flowcell_page_url = null;
+            axios.get(`/api/v1/flowcell_search/${encodeURIComponent(flowcellId)}`)
+                .then(response => {
+                    if (!this.demux_data || this.demux_data.flowcell_id !== flowcellId) {
+                        return; // Another flowcell was loaded in the meantime
+                    }
+                    // The search matches substrings, so only accept a run of exactly this flowcell
+                    const suffix = `_${flowcellId}`.toLowerCase();
+                    const match = (response.data || []).find(fc =>
+                        fc.url.startsWith('/flowcells/') && fc.name.toLowerCase().endsWith(suffix)
+                    );
+                    this.flowcell_page_url = match ? match.url : null;
+                })
+                .catch(error => {
+                    console.error(error);
                 });
         },
         // ===== Upload Form Methods =====
@@ -4272,6 +4296,7 @@ const vDemuxSampleInfoEditor = {
                 // Clear data if no flowcell in URL
                 this.flowcell_id = '';
                 this.demux_data = null;
+                this.flowcell_page_url = null;
                 this.error_messages = [];
             }
         }
@@ -4362,9 +4387,10 @@ const vDemuxSampleInfoEditor = {
                             <a href="/flowcells" class="btn btn-outline-secondary" data-toggle="tooltip" title="Back to flowcell list">
                                 <i class="fa fa-arrow-left mr-2"></i>Back to Flowcell List
                             </a>
-                            <a :href="'/flowcells/' + demux_data.flowcell_id" class="btn btn-outline-primary ml-2" data-toggle="tooltip" title="View flowcell QC page (may not exist for new runs)">
+                            <a v-if="flowcell_page_url" :href="flowcell_page_url" class="btn btn-outline-primary ml-2" data-toggle="tooltip" title="View flowcell QC page">
                                 <i class="fa fa-chart-bar mr-2"></i>Flowcell QC Page
                             </a>
+                            <span v-else class="text-muted ml-3">No flowcell QC page yet</span>
                         </div>
                         <h2>Flowcell: {{ demux_data.flowcell_id }}</h2>
                         <!-- Metadata Card -->

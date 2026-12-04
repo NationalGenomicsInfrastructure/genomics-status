@@ -9,6 +9,7 @@ from dateutil.relativedelta import relativedelta
 from genologics import lims
 from genologics.config import BASEURI, PASSWORD, USERNAME
 
+from status.demux_plans import lane_statuses
 from status.flowcell import get_project_names_from_ids, get_q30_threshold, thresholds
 from status.running_notes import LatestRunningNoteHandler
 from status.util import SafeHandler, normalize_run_setup
@@ -366,6 +367,32 @@ class FlowcellsHandler(SafeHandler):
         )
         return OrderedDict(sorted_flowcells)
 
+    def list_demux_lane_statuses(self, flowcells):
+        """The demultiplexing status of each lane, from Yggdrasil's demux realm.
+
+        Keyed like flowcells; a flowcell without a demux plan has no entry.
+        """
+        # The flowcell ID without the position, as the demux realm uses it
+        flowcell_ids = {}
+        for key, flowcell in flowcells.items():
+            if flowcell.get("in_x_flowcells"):
+                flowcell_ids[key] = flowcell.get("flowcell", key)
+            else:
+                flowcell_ids[key] = flowcell.get("flowcell_id", key)
+        try:
+            statuses = lane_statuses(
+                self.application.cloudant, set(flowcell_ids.values())
+            )
+        except Exception as e:
+            # The list stays usable without the demultiplexing column
+            application_log.warning(f"Failed to fetch demux lane statuses: {str(e)}")
+            return {}
+        return {
+            key: statuses[flowcell_id]
+            for key, flowcell_id in flowcell_ids.items()
+            if flowcell_id in statuses
+        }
+
     def list_ont_flowcells(self, unfetched_runs):
         """Load the rows of the nanopore_runs:info/all_stats view
         and convert into {run_name: stats} dict.
@@ -498,6 +525,7 @@ class FlowcellsHandler(SafeHandler):
         t = self.application.loader.load("flowcells.html")
         unfetched_runs = []
         fcs = self.list_flowcells(all=all)
+        demux_lanes = self.list_demux_lane_statuses(fcs)
         ont_fcs = self.list_ont_flowcells(unfetched_runs)
         element_fcs = self.list_element_flowcells()
         self.write(
@@ -507,6 +535,7 @@ class FlowcellsHandler(SafeHandler):
                 get_q30_threshold=get_q30_threshold,
                 user=self.get_current_user(),
                 flowcells=fcs,
+                demux_lanes=demux_lanes,
                 ont_flowcells=ont_fcs,
                 unfetched_runs=unfetched_runs,
                 element_fcs=element_fcs,
