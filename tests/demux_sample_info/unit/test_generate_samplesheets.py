@@ -10,6 +10,7 @@ Tests the _generate_samplesheets method in DemuxSampleInfoDataHandler including:
 - Edge cases (empty lanes, missing fields)
 """
 
+import datetime
 import unittest
 from unittest.mock import MagicMock
 
@@ -773,6 +774,124 @@ class TestGenerateSamplesheets(unittest.TestCase):
         self.assertIn("Lane1_Project_ABC_0.csv", filenames)
         self.assertIn("Lane2_Project_ABC_0.csv", filenames)
         self.assertIn("Lane3_Project_ABC_0.csv", filenames)
+
+    def test_index2_settings_only_with_index2_read(self):
+        """Index2 reverse-complement settings appear only when the run has an Index2 read."""
+        index2_keys = {
+            "Index2ColumnReverseComplement",
+            "RunInfoIndex2ReverseComplement",
+        }
+        lanes = {
+            "1": "Y151;I8;I8;Y151",
+            "2": "R1:Y151;I1:I8;R2:Y151",
+            "3": "R1:Y151;R2:Y151",
+            "4": "R1:Y151;I1:I8;I2:N8;R2:Y151",
+        }
+        calculated_lanes = {
+            lane: {
+                "sample_rows": {
+                    f"sample{lane}": {
+                        "settings": {
+                            self.timestamp: {
+                                "per_sample_fields": {
+                                    "Lane": lane,
+                                    "Sample_ID": f"S{lane}",
+                                    "Sample_Project": "Project_A",
+                                    "OverrideCycles": override_cycles,
+                                },
+                                "raw_samplesheet_settings": {},
+                                "other_details": {},
+                            }
+                        }
+                    }
+                }
+            }
+            for lane, override_cycles in lanes.items()
+        }
+
+        result = self.handler._generate_samplesheets("TEST123", calculated_lanes)
+        settings = {ss["lane"]: ss["BCLConvert_Settings"] for ss in result}
+
+        for lane in ("1", "4"):
+            self.assertEqual(
+                {k: settings[lane][k] for k in index2_keys},
+                dict.fromkeys(index2_keys, "N"),
+            )
+        for lane in ("2", "3"):
+            self.assertFalse(index2_keys & settings[lane].keys())
+
+
+class TestSamplesheetDates(unittest.TestCase):
+    """An unchanged samplesheet keeps its Date when samplesheets are regenerated."""
+
+    def setUp(self):
+        self.handler = DemuxSampleInfoDataHandler(MagicMock(), MagicMock())
+        self.handler.application = MagicMock()
+        self.handler.application.cloudant = MagicMock()
+        setup_mock_demux_config(
+            self.handler.application.cloudant,
+            config={"samplesheet_generation_rules": {}},
+        )
+        self.timestamp = "2024-01-15T10:30:00"
+
+    def _lanes(self, lane_2_index="CGTAGCTA"):
+        def sample(lane, sample_id, index):
+            return {
+                "settings": {
+                    self.timestamp: {
+                        "per_sample_fields": {
+                            "Lane": lane,
+                            "Sample_ID": sample_id,
+                            "Sample_Name": sample_id,
+                            "index": index,
+                            "index2": "",
+                            "Sample_Project": "Project_A",
+                            "OverrideCycles": "Y151;I8;Y151",
+                        },
+                        "raw_samplesheet_settings": {},
+                        "other_details": {},
+                    }
+                }
+            }
+
+        return {
+            "1": {"sample_rows": {"s1": sample("1", "S1", "ATCGATCG")}},
+            "2": {"sample_rows": {"s2": sample("2", "S2", lane_2_index)}},
+        }
+
+    def _dated(self, samplesheets, date):
+        for samplesheet in samplesheets:
+            samplesheet["Header"]["Date"] = date
+        return samplesheets
+
+    def _dates(self, samplesheets):
+        return {ss["lane"]: ss["Header"]["Date"] for ss in samplesheets}
+
+    def test_only_changed_samplesheets_get_a_new_date(self):
+        previous = self._dated(
+            self.handler._generate_samplesheets("TEST123", self._lanes()),
+            "2024-01-01",
+        )
+        result = self.handler._generate_samplesheets(
+            "TEST123", self._lanes(lane_2_index="CGTAGGTA"), previous
+        )
+        dates = self._dates(result)
+        self.assertEqual(dates["1"], "2024-01-01")
+        self.assertNotEqual(dates["2"], "2024-01-01")
+        self.assertEqual(result[1]["BCLConvert_Data"][0]["index"], "CGTAGGTA")
+
+    def test_regenerating_without_changes_keeps_every_date(self):
+        previous = self._dated(
+            self.handler._generate_samplesheets("TEST123", self._lanes()),
+            "2024-01-01",
+        )
+        result = self.handler._generate_samplesheets("TEST123", self._lanes(), previous)
+        self.assertEqual(self._dates(result), {"1": "2024-01-01", "2": "2024-01-01"})
+
+    def test_without_previous_samplesheets_the_date_is_today(self):
+        result = self.handler._generate_samplesheets("TEST123", self._lanes())
+        today = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d")
+        self.assertEqual(self._dates(result), {"1": today, "2": today})
 
 
 if __name__ == "__main__":
