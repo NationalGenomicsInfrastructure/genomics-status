@@ -73,6 +73,9 @@ class FlowcellsHandler(SafeHandler):
                 end_key=half_a_year_ago,
             ).get_result()["rows"]
         note_keys = []
+        # The flowcell ID without the position, as the demux realm uses it,
+        # mapped to the key of the flowcell in this list
+        demux_keys = {}
         x_flowcells_rundirs = set()
         for row in xfc_view:
             try:
@@ -98,6 +101,7 @@ class FlowcellsHandler(SafeHandler):
             if "LH" in row["value"]["instrument"]:
                 note_key = f"{row['value']['run id'].split('_')[0]}_{row['value']['run id'].split('_')[-1]}"
             note_keys.append(note_key)
+            demux_keys[row["value"].get("flowcell", row["key"])] = row["key"]
             # Mark that this flowcell was found in x_flowcells
             row["value"]["in_x_flowcells"] = True
             row["value"]["in_flowcell_status"] = False
@@ -221,6 +225,7 @@ class FlowcellsHandler(SafeHandler):
                 # Add to note_keys for running notes lookup
                 note_key = runfolder_id or flowcell_id
                 note_keys.append(note_key)
+                demux_keys.setdefault(flowcell_id, flowcell_id)
 
         except Exception as e:
             application_log.warning(f"Failed to fetch flowcell_status: {str(e)}")
@@ -334,6 +339,16 @@ class FlowcellsHandler(SafeHandler):
                 row["value"]["created_at_utc"]: row["value"]
             }
 
+        # The demultiplexing status of each lane, from Yggdrasil's demux realm
+        try:
+            demux_lanes = lane_statuses(self.application.cloudant, demux_keys)
+        except Exception as e:
+            # The list stays usable without the demultiplexing column
+            application_log.warning(f"Failed to fetch demux lane statuses: {str(e)}")
+            demux_lanes = {}
+        for flowcell_id, lanes in demux_lanes.items():
+            temp_flowcells[demux_keys[flowcell_id]]["demux_lanes"] = lanes
+
         # Sort flowcells by date (most recent first)
         # Priority: startdate, then run id, then flowcell key
         def get_sort_key(item):
@@ -366,32 +381,6 @@ class FlowcellsHandler(SafeHandler):
             temp_flowcells.items(), key=get_sort_key, reverse=True
         )
         return OrderedDict(sorted_flowcells)
-
-    def list_demux_lane_statuses(self, flowcells):
-        """The demultiplexing status of each lane, from Yggdrasil's demux realm.
-
-        Keyed like flowcells; a flowcell without a demux plan has no entry.
-        """
-        # The flowcell ID without the position, as the demux realm uses it
-        flowcell_ids = {}
-        for key, flowcell in flowcells.items():
-            if flowcell.get("in_x_flowcells"):
-                flowcell_ids[key] = flowcell.get("flowcell", key)
-            else:
-                flowcell_ids[key] = flowcell.get("flowcell_id", key)
-        try:
-            statuses = lane_statuses(
-                self.application.cloudant, set(flowcell_ids.values())
-            )
-        except Exception as e:
-            # The list stays usable without the demultiplexing column
-            application_log.warning(f"Failed to fetch demux lane statuses: {str(e)}")
-            return {}
-        return {
-            key: statuses[flowcell_id]
-            for key, flowcell_id in flowcell_ids.items()
-            if flowcell_id in statuses
-        }
 
     def list_ont_flowcells(self, unfetched_runs):
         """Load the rows of the nanopore_runs:info/all_stats view
@@ -525,7 +514,6 @@ class FlowcellsHandler(SafeHandler):
         t = self.application.loader.load("flowcells.html")
         unfetched_runs = []
         fcs = self.list_flowcells(all=all)
-        demux_lanes = self.list_demux_lane_statuses(fcs)
         ont_fcs = self.list_ont_flowcells(unfetched_runs)
         element_fcs = self.list_element_flowcells()
         self.write(
@@ -535,7 +523,6 @@ class FlowcellsHandler(SafeHandler):
                 get_q30_threshold=get_q30_threshold,
                 user=self.get_current_user(),
                 flowcells=fcs,
-                demux_lanes=demux_lanes,
                 ont_flowcells=ont_fcs,
                 unfetched_runs=unfetched_runs,
                 element_fcs=element_fcs,
