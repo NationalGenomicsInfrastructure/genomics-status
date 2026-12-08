@@ -63,7 +63,7 @@ Install the dependencies and the package (the `pip install -r requirements_dev.t
 ```bash
 pip install -r requirements.txt
 pip install -r requirements_dev.txt
-python setup.py install
+pip install .
 ```
 
 <details>

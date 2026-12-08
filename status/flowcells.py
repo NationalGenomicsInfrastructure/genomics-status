@@ -9,6 +9,7 @@ from dateutil.relativedelta import relativedelta
 from genologics import lims
 from genologics.config import BASEURI, PASSWORD, USERNAME
 
+from status.demux_plans import lane_statuses
 from status.flowcell import get_project_names_from_ids, get_q30_threshold, thresholds
 from status.running_notes import LatestRunningNoteHandler
 from status.util import SafeHandler, normalize_run_setup
@@ -72,6 +73,9 @@ class FlowcellsHandler(SafeHandler):
                 end_key=half_a_year_ago,
             ).get_result()["rows"]
         note_keys = []
+        # The flowcell ID without the position, as the demux realm uses it,
+        # mapped to the key of the flowcell in this list
+        demux_keys = {}
         x_flowcells_rundirs = set()
         for row in xfc_view:
             try:
@@ -97,6 +101,8 @@ class FlowcellsHandler(SafeHandler):
             if "LH" in row["value"]["instrument"]:
                 note_key = f"{row['value']['run id'].split('_')[0]}_{row['value']['run id'].split('_')[-1]}"
             note_keys.append(note_key)
+            if row["value"].get("flowcell"):
+                demux_keys[row["value"]["flowcell"]] = row["key"]
             # Mark that this flowcell was found in x_flowcells
             row["value"]["in_x_flowcells"] = True
             row["value"]["in_flowcell_status"] = False
@@ -220,6 +226,9 @@ class FlowcellsHandler(SafeHandler):
                 # Add to note_keys for running notes lookup
                 note_key = runfolder_id or flowcell_id
                 note_keys.append(note_key)
+                # A flowcell also in x_flowcells keeps its status there
+                if flowcell_id not in demux_keys:
+                    demux_keys[flowcell_id] = flowcell_id
 
         except Exception as e:
             application_log.warning(f"Failed to fetch flowcell_status: {str(e)}")
@@ -332,6 +341,16 @@ class FlowcellsHandler(SafeHandler):
             temp_flowcells[key]["latest_running_note"] = {
                 row["value"]["created_at_utc"]: row["value"]
             }
+
+        # The demultiplexing status of each lane, from Yggdrasil's demux realm
+        try:
+            demux_lanes = lane_statuses(self.application.cloudant, demux_keys)
+        except Exception as e:
+            # The list stays usable without the demultiplexing column
+            application_log.warning(f"Failed to fetch demux lane statuses: {str(e)}")
+            demux_lanes = {}
+        for flowcell_id, lanes in demux_lanes.items():
+            temp_flowcells[demux_keys[flowcell_id]]["demux_lanes"] = lanes
 
         # Sort flowcells by date (most recent first)
         # Priority: startdate, then run id, then flowcell key

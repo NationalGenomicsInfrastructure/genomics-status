@@ -56,6 +56,7 @@ Description: Shows a table with all flow cells.
                                 <th class="sort" data-sort="run_mode">Run mode</th>
                                 <th class="sort" data-sort="recipe">Recipe</th>
                                 <th class="sort" data-sort="lane">Lane</th>
+                                <th class="sort" data-sort="demux">Demultiplexing</th>
                                 <th class="sort" data-sort="project">Project</th>
                                 <th class="sort" data-sort="pf_clusters">PF Clusters (M)</th>
                                 <th class="sort" data-sort="q30_bases">% bases > Q30</th>
@@ -71,6 +72,7 @@ Description: Shows a table with all flow cells.
                                 <th class="sort" data-sort="run_mode">Run mode</th>
                                 <th class="sort" data-sort="recipe">Recipe</th>
                                 <th class="sort" data-sort="lane">Lane</th>
+                                <th class="sort" data-sort="demux">Demultiplexing</th>
                                 <th class="sort" data-sort="project">Project</th>
                                 <th class="sort" data-sort="pf_clusters">PF Clusters (M)</th>
                                 <th class="sort" data-sort="q30_bases">% bases > Q30</th>
@@ -117,6 +119,37 @@ Description: Shows a table with all flow cells.
                                         {% if 'lane_info' in flowcells[onefc] %}
                                             {% for onelane in flowcells[onefc]['lane_info'] %}
                                                 <samp style="max-width:50px;">{{ onelane }}</samp><br>
+                                            {% end %}
+                                        {% end %}
+                                    </td>
+                                    <td class="demux">
+                                        {% set demux = flowcells[onefc].get('demux_lanes') %}
+                                        {% if demux %}
+                                            {% if not flowcells[onefc].get('in_x_flowcells', False) %}
+                                                {% set demux_link = None %}
+                                            {% elif 'NovaSeqXPlus' in flowcells[onefc].get('run_mode', '') %}
+                                                {% set demux_link = '/flowcells/' + flowcells[onefc]['run id'] + '#tab_demux_plans_content' %}
+                                            {% else %}
+                                                {% set demux_link = '/flowcells/' + onefc + '#tab_demux_plans_content' %}
+                                            {% end %}
+                                            {% set listed_lanes = list(flowcells[onefc].get('lane_info') or []) %}
+                                            {% if listed_lanes %}
+                                                {% set demux_lines = [(None, demux['lanes'].get(str(lane)) or demux['flowcell']) for lane in listed_lanes] %}
+                                            {% elif demux['lanes'] %}
+                                                {% comment Lanes are not listed until the flowcell reaches x_flowcells, so the plan's lanes are named %}
+                                                {% set demux_lines = [('Lane ' + lane + ': ', status) for lane, status in demux['lanes'].items()] %}
+                                            {% else %}
+                                                {% set demux_lines = [(None, demux['flowcell'])] %}
+                                            {% end %}
+                                            {% for lane_name, lane_status in demux_lines %}
+                                                {% if lane_status %}
+                                                    <span style="white-space:nowrap;" title="{{ lane_status['tooltip'] }}">
+                                                        <samp>{% if demux_link %}<a class="text-decoration-none" href="{{ demux_link }}">{% end %}{{ lane_name or '' }}{{ lane_status['label'] }}{% if demux_link %}</a>{% end %}</samp>
+                                                        <span class="fa {{ lane_status['icon'] }}"></span>
+                                                    </span><br>
+                                                {% else %}
+                                                    <samp>-</samp><br>
+                                                {% end %}
                                             {% end %}
                                         {% end %}
                                     </td>
