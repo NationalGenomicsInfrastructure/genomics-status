@@ -123,7 +123,7 @@ Description: Shows a table with all flow cells.
                                         {% end %}
                                     </td>
                                     <td class="demux">
-                                        {% set demux = demux_lanes.get(onefc) %}
+                                        {% set demux = flowcells[onefc].get('demux_lanes') %}
                                         {% if demux %}
                                             {% if not flowcells[onefc].get('in_x_flowcells', False) %}
                                                 {% set demux_link = None %}
