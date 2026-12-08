@@ -101,7 +101,8 @@ class FlowcellsHandler(SafeHandler):
             if "LH" in row["value"]["instrument"]:
                 note_key = f"{row['value']['run id'].split('_')[0]}_{row['value']['run id'].split('_')[-1]}"
             note_keys.append(note_key)
-            demux_keys[row["value"].get("flowcell", row["key"])] = row["key"]
+            if row["value"].get("flowcell"):
+                demux_keys[row["value"]["flowcell"]] = row["key"]
             # Mark that this flowcell was found in x_flowcells
             row["value"]["in_x_flowcells"] = True
             row["value"]["in_flowcell_status"] = False
@@ -225,7 +226,9 @@ class FlowcellsHandler(SafeHandler):
                 # Add to note_keys for running notes lookup
                 note_key = runfolder_id or flowcell_id
                 note_keys.append(note_key)
-                demux_keys.setdefault(flowcell_id, flowcell_id)
+                # A flowcell also in x_flowcells keeps its status there
+                if flowcell_id not in demux_keys:
+                    demux_keys[flowcell_id] = flowcell_id
 
         except Exception as e:
             application_log.warning(f"Failed to fetch flowcell_status: {str(e)}")
