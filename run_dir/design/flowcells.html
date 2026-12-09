@@ -87,12 +87,8 @@ Description: Shows a table with all flow cells.
                                 <tr>
                                     <td class="run_id">
                                         {% if flowcells[onefc].get('in_x_flowcells', False) %}
-                                            {% comment X_flowcells exists - link to QC page %}
-                                            {% if 'NovaSeqXPlus' in flowcells[onefc].get('run_mode', '') %}
-                                                <a class="text-decoration-none" href="/flowcells/{{ flowcells[onefc]['run id'] }}">{{ flowcells[onefc]["run id"] }}</a>
-                                            {% else %}
-                                                <a class="text-decoration-none" href="/flowcells/{{onefc}}">{{ flowcells[onefc]["run id"] }}</a>
-                                            {% end %}
+                                            {% comment X_flowcells exists - link to QC page by run id, the list key has the date shortened to 6 digits %}
+                                            <a class="text-decoration-none" href="/flowcells/{{ flowcells[onefc]['run id'] }}">{{ flowcells[onefc]["run id"] }}</a>
                                             {% if flowcells.get(onefc).get('demultiplexing') == 'Done' %}
                                                 <abbr title="Demultiplexing completed"><span class="fa fa-check-circle ml-2"></span></abbr>
                                             {% else %}
@@ -127,10 +123,8 @@ Description: Shows a table with all flow cells.
                                         {% if demux %}
                                             {% if not flowcells[onefc].get('in_x_flowcells', False) %}
                                                 {% set demux_link = None %}
-                                            {% elif 'NovaSeqXPlus' in flowcells[onefc].get('run_mode', '') %}
-                                                {% set demux_link = '/flowcells/' + flowcells[onefc]['run id'] + '#tab_demux_plans_content' %}
                                             {% else %}
-                                                {% set demux_link = '/flowcells/' + onefc + '#tab_demux_plans_content' %}
+                                                {% set demux_link = '/flowcells/' + flowcells[onefc]['run id'] + '#tab_demux_plans_content' %}
                                             {% end %}
                                             {% set listed_lanes = list(flowcells[onefc].get('lane_info') or []) %}
                                             {% if listed_lanes %}
