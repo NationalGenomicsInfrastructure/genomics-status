@@ -1278,8 +1278,8 @@ class LinksDataHandler(SafeHandler):
                 db="gs_links", doc_id=project
             ).get_result()
         except ApiException as e:
-            if e.message == "not_found":
-                pass
+            if e.status_code != 404:
+                raise
         links = links_doc.get("links", {})
 
         # Sort by descending date, then hopefully have deviations on top
@@ -1318,9 +1318,10 @@ class LinksDataHandler(SafeHandler):
                     db="gs_links", doc_id=project
                 ).get_result()
             except ApiException as e:
-                if e.message == "not_found":
-                    links_doc["_id"] = project
-                    links_doc["links"] = {}
+                if e.status_code != 404:
+                    raise
+                links_doc["_id"] = project
+                links_doc["links"] = {}
             links = links_doc.get("links", {})
             links.update(
                 {
@@ -1362,8 +1363,8 @@ class LinksDataHandler(SafeHandler):
                     db="gs_links", doc_id=project
                 ).get_result()
             except ApiException as e:
-                if e.message == "not_found":
-                    pass
+                if e.status_code != 404:
+                    raise
             links = links_doc.get("links", {})
             if link_id in links:
                 del links[link_id]
