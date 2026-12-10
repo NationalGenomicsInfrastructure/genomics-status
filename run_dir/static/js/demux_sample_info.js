@@ -328,7 +328,7 @@ const FIELD_CONFIG = {
         key: 'mask_short_reads',
         label: 'Mask Short Reads',
         backendKey: 'mask_short_reads',
-        settingsPath: ['per_sample_fields', 'MaskShortReads'],
+        settingsPath: ['raw_samplesheet_settings', 'MaskShortReads'],
         bulkEditable: true,
         historyDisplayName: 'Mask Short Reads',
         topLevel: false,
@@ -339,7 +339,7 @@ const FIELD_CONFIG = {
         key: 'minimum_trimmed_read_length',
         label: 'Min Trimmed Length',
         backendKey: 'minimum_trimmed_read_length',
-        settingsPath: ['per_sample_fields', 'MinimumTrimmedReadLength'],
+        settingsPath: ['raw_samplesheet_settings', 'MinimumTrimmedReadLength'],
         bulkEditable: true,
         historyDisplayName: 'Minimum Trimmed Read Length',
         topLevel: false,
@@ -414,7 +414,7 @@ const FIELD_CONFIG = {
         key: 'barcode_mismatches_index1',
         label: 'Barcode Mismatches Index 1',
         backendKey: 'barcode_mismatches_index1',
-        settingsPath: ['raw_samplesheet_settings', 'BarcodeMismatchesIndex1'],
+        settingsPath: ['per_sample_fields', 'BarcodeMismatchesIndex1'],
         bulkEditable: true,
         historyDisplayName: 'Barcode Mismatches Index 1',
         topLevel: false,
@@ -439,7 +439,7 @@ const FIELD_CONFIG = {
         key: 'barcode_mismatches_index2',
         label: 'Barcode Mismatches Index 2',
         backendKey: 'barcode_mismatches_index2',
-        settingsPath: ['raw_samplesheet_settings', 'BarcodeMismatchesIndex2'],
+        settingsPath: ['per_sample_fields', 'BarcodeMismatchesIndex2'],
         bulkEditable: true,
         historyDisplayName: 'Barcode Mismatches Index 2',
         topLevel: false,
@@ -3963,8 +3963,8 @@ const vDemuxSampleInfoEditor = {
                 override_cycles: currentSettings.override_cycles || latestSettings.per_sample_fields?.OverrideCycles || '',
                 trim_umi: currentSettings.trim_umi !== undefined ? currentSettings.trim_umi : (latestSettings.raw_samplesheet_settings?.TrimUMI !== undefined ? latestSettings.raw_samplesheet_settings.TrimUMI : null),
                 create_fastq_for_index_reads: currentSettings.create_fastq_for_index_reads !== undefined ? currentSettings.create_fastq_for_index_reads : (latestSettings.raw_samplesheet_settings?.CreateFastqForIndexReads !== undefined ? latestSettings.raw_samplesheet_settings.CreateFastqForIndexReads : null),
-                barcode_mismatches_index1: currentSettings.barcode_mismatches_index1 !== undefined ? currentSettings.barcode_mismatches_index1 : (latestSettings.raw_samplesheet_settings?.BarcodeMismatchesIndex1 !== undefined ? latestSettings.raw_samplesheet_settings.BarcodeMismatchesIndex1 : null),
-                barcode_mismatches_index2: currentSettings.barcode_mismatches_index2 !== undefined ? currentSettings.barcode_mismatches_index2 : (latestSettings.raw_samplesheet_settings?.BarcodeMismatchesIndex2 !== undefined ? latestSettings.raw_samplesheet_settings.BarcodeMismatchesIndex2 : null)
+                barcode_mismatches_index1: currentSettings.barcode_mismatches_index1 !== undefined ? currentSettings.barcode_mismatches_index1 : (latestSettings.per_sample_fields?.BarcodeMismatchesIndex1 ?? null),
+                barcode_mismatches_index2: currentSettings.barcode_mismatches_index2 !== undefined ? currentSettings.barcode_mismatches_index2 : (latestSettings.per_sample_fields?.BarcodeMismatchesIndex2 ?? null)
             };
             this.editModalLane = lane;
             this.editModalUuid = uuid;

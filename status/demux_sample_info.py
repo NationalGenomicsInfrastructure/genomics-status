@@ -1388,13 +1388,15 @@ class DemuxSampleInfoDataHandler(SafeHandler):
                         bcl_settings_filtered.pop("BarcodeMismatchesIndex2")
                     )
 
-                # Also check per_sample_fields for values set via API edit
+                # Also check per_sample_fields for values set via API edit.
+                # A null value there means "use default", so it does not
+                # override the value from the rules
                 fields = latest_settings.get("per_sample_fields", {})
-                if "BarcodeMismatchesIndex1" in fields:
+                if fields.get("BarcodeMismatchesIndex1") is not None:
                     per_sample_mismatches["BarcodeMismatchesIndex1"] = fields[
                         "BarcodeMismatchesIndex1"
                     ]
-                if "BarcodeMismatchesIndex2" in fields:
+                if fields.get("BarcodeMismatchesIndex2") is not None:
                     per_sample_mismatches["BarcodeMismatchesIndex2"] = fields[
                         "BarcodeMismatchesIndex2"
                     ]
@@ -2190,11 +2192,6 @@ class DemuxSampleInfoDataHandler(SafeHandler):
                 "sample_project": ("per_sample_fields", "Sample_Project"),
                 "index": ("per_sample_fields", "index"),
                 "index2": ("per_sample_fields", "index2"),
-                "mask_short_reads": ("per_sample_fields", "MaskShortReads"),
-                "minimum_trimmed_read_length": (
-                    "per_sample_fields",
-                    "MinimumTrimmedReadLength",
-                ),
                 "override_cycles": ("per_sample_fields", "OverrideCycles"),
                 # other_details
                 "sample_ref": ("other_details", "sample_ref"),
@@ -2210,6 +2207,11 @@ class DemuxSampleInfoDataHandler(SafeHandler):
                 "create_fastq_for_index_reads": (
                     "raw_samplesheet_settings",
                     "CreateFastqForIndexReads",
+                ),
+                "mask_short_reads": ("raw_samplesheet_settings", "MaskShortReads"),
+                "minimum_trimmed_read_length": (
+                    "raw_samplesheet_settings",
+                    "MinimumTrimmedReadLength",
                 ),
                 # BarcodeMismatchesIndex1/2 are now per-sample fields
                 "barcode_mismatches_index1": (
