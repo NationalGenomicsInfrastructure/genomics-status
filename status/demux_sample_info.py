@@ -1388,13 +1388,15 @@ class DemuxSampleInfoDataHandler(SafeHandler):
                         bcl_settings_filtered.pop("BarcodeMismatchesIndex2")
                     )
 
-                # Also check per_sample_fields for values set via API edit
+                # Also check per_sample_fields for values set via API edit.
+                # A null value there means "use default", so it does not
+                # override the value from the rules
                 fields = latest_settings.get("per_sample_fields", {})
-                if "BarcodeMismatchesIndex1" in fields:
+                if fields.get("BarcodeMismatchesIndex1") is not None:
                     per_sample_mismatches["BarcodeMismatchesIndex1"] = fields[
                         "BarcodeMismatchesIndex1"
                     ]
-                if "BarcodeMismatchesIndex2" in fields:
+                if fields.get("BarcodeMismatchesIndex2") is not None:
                     per_sample_mismatches["BarcodeMismatchesIndex2"] = fields[
                         "BarcodeMismatchesIndex2"
                     ]
