@@ -2192,11 +2192,6 @@ class DemuxSampleInfoDataHandler(SafeHandler):
                 "sample_project": ("per_sample_fields", "Sample_Project"),
                 "index": ("per_sample_fields", "index"),
                 "index2": ("per_sample_fields", "index2"),
-                "mask_short_reads": ("per_sample_fields", "MaskShortReads"),
-                "minimum_trimmed_read_length": (
-                    "per_sample_fields",
-                    "MinimumTrimmedReadLength",
-                ),
                 "override_cycles": ("per_sample_fields", "OverrideCycles"),
                 # other_details
                 "sample_ref": ("other_details", "sample_ref"),
@@ -2212,6 +2207,11 @@ class DemuxSampleInfoDataHandler(SafeHandler):
                 "create_fastq_for_index_reads": (
                     "raw_samplesheet_settings",
                     "CreateFastqForIndexReads",
+                ),
+                "mask_short_reads": ("raw_samplesheet_settings", "MaskShortReads"),
+                "minimum_trimmed_read_length": (
+                    "raw_samplesheet_settings",
+                    "MinimumTrimmedReadLength",
                 ),
                 # BarcodeMismatchesIndex1/2 are now per-sample fields
                 "barcode_mismatches_index1": (
