@@ -26,7 +26,9 @@
         "index": "GAACTGAGCG",
         "index2": "CGCTCCACGA",
         "Sample_Project": "A__Berggren_25_03",
-        "OverrideCycles": "R1:Y151;I1:I10;I2:I10;R2:Y151"
+        "OverrideCycles": "R1:Y151;I1:I10;I2:I10;R2:Y151",
+        "BarcodeMismatchesIndex1": 1,
+        "BarcodeMismatchesIndex2": 1
       },
       {
         "Lane": "4",
@@ -35,7 +37,9 @@
         "index": "AGGTCAGATA",
         "index2": "TATCTTGTAG",
         "Sample_Project": "A__Berggren_25_03",
-        "OverrideCycles": "R1:Y151;I1:I10;I2:I10;R2:Y151"
+        "OverrideCycles": "R1:Y151;I1:I10;I2:I10;R2:Y151",
+        "BarcodeMismatchesIndex1": 1,
+        "BarcodeMismatchesIndex2": 1
       },
       {
         "Lane": "4",
@@ -44,7 +48,9 @@
         "index": "CGTCTCATAT",
         "index2": "AGCTACTATA",
         "Sample_Project": "A__Berggren_25_03",
-        "OverrideCycles": "R1:Y151;I1:I10;I2:I10;R2:Y151"
+        "OverrideCycles": "R1:Y151;I1:I10;I2:I10;R2:Y151",
+        "BarcodeMismatchesIndex1": 1,
+        "BarcodeMismatchesIndex2": 1
       },
       {
         "Lane": "4",
@@ -53,7 +59,9 @@
         "index": "ATTCCATAAG",
         "index2": "CCACCAGGCA",
         "Sample_Project": "A__Berggren_25_03",
-        "OverrideCycles": "R1:Y151;I1:I10;I2:I10;R2:Y151"
+        "OverrideCycles": "R1:Y151;I1:I10;I2:I10;R2:Y151",
+        "BarcodeMismatchesIndex1": 1,
+        "BarcodeMismatchesIndex2": 1
       },
       {
         "Lane": "4",
@@ -62,7 +70,9 @@
         "index": "GACGAGATTA",
         "index2": "AGGATAATGT",
         "Sample_Project": "A__Berggren_25_03",
-        "OverrideCycles": "R1:Y151;I1:I10;I2:I10;R2:Y151"
+        "OverrideCycles": "R1:Y151;I1:I10;I2:I10;R2:Y151",
+        "BarcodeMismatchesIndex1": 1,
+        "BarcodeMismatchesIndex2": 1
       },
       {
         "Lane": "4",
@@ -71,7 +81,9 @@
         "index": "AACATCGCGC",
         "index2": "ACAAGTGGAC",
         "Sample_Project": "A__Berggren_25_03",
-        "OverrideCycles": "R1:Y151;I1:I10;I2:I10;R2:Y151"
+        "OverrideCycles": "R1:Y151;I1:I10;I2:I10;R2:Y151",
+        "BarcodeMismatchesIndex1": 1,
+        "BarcodeMismatchesIndex2": 1
       },
       {
         "Lane": "4",
@@ -80,7 +92,9 @@
         "index": "CTAGTGCTCT",
         "index2": "TACTGTTCCA",
         "Sample_Project": "A__Berggren_25_03",
-        "OverrideCycles": "R1:Y151;I1:I10;I2:I10;R2:Y151"
+        "OverrideCycles": "R1:Y151;I1:I10;I2:I10;R2:Y151",
+        "BarcodeMismatchesIndex1": 1,
+        "BarcodeMismatchesIndex2": 1
       },
       {
         "Lane": "4",
@@ -89,7 +103,9 @@
         "index": "GATCAAGGCA",
         "index2": "ATTAACAAGG",
         "Sample_Project": "A__Berggren_25_03",
-        "OverrideCycles": "R1:Y151;I1:I10;I2:I10;R2:Y151"
+        "OverrideCycles": "R1:Y151;I1:I10;I2:I10;R2:Y151",
+        "BarcodeMismatchesIndex1": 1,
+        "BarcodeMismatchesIndex2": 1
       }
     ]
   }

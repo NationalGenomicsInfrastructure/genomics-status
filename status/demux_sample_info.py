@@ -14,6 +14,10 @@ from ibm_cloud_sdk_core.api_exception import ApiException
 from status.util import SafeHandler, normalize_run_setup
 
 
+# bcl-convert's own default, written out so samplesheets don't depend on it
+DEFAULT_BARCODE_MISMATCHES = 1
+
+
 def _has_index2_read(override_cycles):
     """Return True if an OverrideCycles string includes an Index2 read.
 
@@ -1422,18 +1426,18 @@ class DemuxSampleInfoDataHandler(SafeHandler):
                     "OverrideCycles": fields.get("OverrideCycles", ""),
                 }
 
-                # Add per-sample barcode mismatch settings (only when index is present)
+                # Every row with an index gets its mismatch value, set or not:
+                # bcl-convert rejects an empty cell once any row in the sheet
+                # has the column, and demux_realm prints the rows as they are.
                 # Per BCLConvert spec: these can only be specified when index 1/2 is present
-                if "BarcodeMismatchesIndex1" in per_sample_mismatches:
-                    if fields.get("index", ""):
-                        sample_data["BarcodeMismatchesIndex1"] = per_sample_mismatches[
-                            "BarcodeMismatchesIndex1"
-                        ]
-                if "BarcodeMismatchesIndex2" in per_sample_mismatches:
-                    if fields.get("index2", ""):
-                        sample_data["BarcodeMismatchesIndex2"] = per_sample_mismatches[
-                            "BarcodeMismatchesIndex2"
-                        ]
+                if fields.get("index", ""):
+                    sample_data["BarcodeMismatchesIndex1"] = per_sample_mismatches.get(
+                        "BarcodeMismatchesIndex1", DEFAULT_BARCODE_MISMATCHES
+                    )
+                if fields.get("index2", ""):
+                    sample_data["BarcodeMismatchesIndex2"] = per_sample_mismatches.get(
+                        "BarcodeMismatchesIndex2", DEFAULT_BARCODE_MISMATCHES
+                    )
 
                 settings_groups[settings_key]["samples"].append(sample_data)
 
@@ -1441,6 +1445,14 @@ class DemuxSampleInfoDataHandler(SafeHandler):
             for settings_idx, (settings_key, group) in enumerate(
                 settings_groups.items()
             ):
+                # Same columns on every row, since demux_realm prints them as
+                # they are; a row without index2 gets an empty
+                # BarcodeMismatchesIndex2 cell
+                columns = {key for sample in group["samples"] for key in sample}
+                for sample in group["samples"]:
+                    for key in columns - sample.keys():
+                        sample[key] = ""
+
                 # Get unique projects for this group
                 projects = sorted(
                     set(
