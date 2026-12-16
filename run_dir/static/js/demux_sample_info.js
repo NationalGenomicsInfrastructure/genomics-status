@@ -4245,12 +4245,20 @@ const vDemuxSampleInfoEditor = {
             lines.push('');
             // [BCLConvert_Data] section
             lines.push('[BCLConvert_Data]');
-            lines.push('Lane,Sample_ID,Sample_Name,index,index2,Sample_Project,OverrideCycles');
-            // Add sample rows
-            if (samplesheet.BCLConvert_Data) {
-                for (const sample of samplesheet.BCLConvert_Data) {
-                    lines.push(`${sample.Lane},${sample.Sample_ID},${sample.Sample_Name},${sample.index},${sample.index2},${sample.Sample_Project},${sample.OverrideCycles}`);
+            // Print the rows as they are, with every column found in them,
+            // as demux_realm does
+            const rows = samplesheet.BCLConvert_Data || [];
+            const columns = [];
+            for (const sample of rows) {
+                for (const key of Object.keys(sample)) {
+                    if (!columns.includes(key)) {
+                        columns.push(key);
+                    }
                 }
+            }
+            lines.push(columns.join(','));
+            for (const sample of rows) {
+                lines.push(columns.map(key => sample[key] ?? '').join(','));
             }
             return lines.join('\n');
         },
