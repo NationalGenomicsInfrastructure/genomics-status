@@ -13,7 +13,6 @@ from ibm_cloud_sdk_core.api_exception import ApiException
 
 from status.util import SafeHandler, normalize_run_setup
 
-
 # bcl-convert's own default, written out so samplesheets don't depend on it
 DEFAULT_BARCODE_MISMATCHES = 1
 
