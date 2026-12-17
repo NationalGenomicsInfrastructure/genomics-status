@@ -865,8 +865,9 @@ const OverrideNote = {
     },
     emits: ['reset', 'keep'],
     computed: {
+        // Saving an empty value also removes the override
         isReset() {
-            return (this.currentValue ?? null) === (this.info.calculated ?? null);
+            return this.currentValue == null || this.currentValue === (this.info.calculated ?? null);
         }
     },
     methods: {
@@ -879,11 +880,14 @@ const OverrideNote = {
     },
     template: /*html*/`
         <div class="small mt-1" :class="info.changed && !info.kept ? 'text-danger' : 'text-muted'">
+            <!-- Icons sit in spans, which Vue can remove after Font Awesome
+                 has swapped the <i> for an <svg> -->
             <template v-if="isReset">
-                <i class="fa fa-undo"></i> Back to the calculated value when you save.
+                <span key="reset"><i class="fa fa-undo"></i></span> Back to the calculated value when you save.
             </template>
             <template v-else>
-                <i class="fa" :class="info.changed && !info.kept ? 'fa-exclamation-triangle' : 'fa-edit'"></i>
+                <span v-if="info.changed && !info.kept" key="changed"><i class="fa fa-exclamation-triangle"></i></span>
+                <span v-else key="override"><i class="fa fa-edit"></i></span>
                 Overridden<span v-if="info.by"> by {{ info.by }}</span>.
                 Calculated: <code>{{ format(info.calculated) }}</code>{{ ' ' }}
                 <span v-if="info.changed && !info.kept">(changed since the override was saved)</span>
@@ -1223,9 +1227,12 @@ const SampleTable = {
                             <code v-if="isCodeFormattedColumn(columnKey)">{{ formatCellValue(sample[columnKey], columnKey) }}</code>
                             <span v-else>{{ formatCellValue(sample[columnKey], columnKey) }}</span>
                             <span v-if="columnKey === 'sample_name' && sample.deleted" class="badge bg-danger ml-2">DELETED</span>
-                            <i v-if="getOverrideInfo(lane, sample.uuid, columnKey)"
-                               class="fa ml-1"
-                               :class="getOverrideInfo(lane, sample.uuid, columnKey).changed ? 'fa-exclamation-triangle text-danger' : 'fa-edit text-primary'"></i>
+                            <!-- Font Awesome swaps each <i> for an <svg>, so the
+                                 conditions sit on wrapping spans that Vue can remove -->
+                            <template v-if="getOverrideInfo(lane, sample.uuid, columnKey)">
+                                <span v-if="getOverrideInfo(lane, sample.uuid, columnKey).changed" key="changed" class="ml-1"><i class="fa fa-exclamation-triangle text-danger"></i></span>
+                                <span v-else key="override" class="ml-1"><i class="fa fa-edit text-primary"></i></span>
+                            </template>
                         </td>
                         <td>
                             <button
@@ -2701,6 +2708,21 @@ const vDemuxSampleInfoEditor = {
             }
             return flagged;
         },
+        // Columns where at least one sample has an override
+        overriddenColumns() {
+            const overridden = new Set();
+            for (const laneData of Object.values(this.calculatedLanes)) {
+                for (const sample of Object.values(laneData.sample_rows)) {
+                    if (sample.deleted) continue;
+                    for (const key of Object.keys(this.getLatestSettings(sample).overrides || {})) {
+                        overridden.add(key);
+                    }
+                }
+            }
+            return Object.values(FIELD_CONFIG)
+                .filter(config => overridden.has(this.overrideKey(config.key)))
+                .map(config => config.key);
+        },
         hasChanges() {
             // Check if there are any unsaved changes
             return Object.keys(this.editedData).some(lane => {
@@ -2836,6 +2858,18 @@ const vDemuxSampleInfoEditor = {
         }
     },
     watch: {
+        overriddenColumns: {
+            // Show a column when one of its values gets overridden; the expert
+            // can still hide it again
+            handler(columns, previous = []) {
+                for (const columnKey of columns) {
+                    if (!previous.includes(columnKey) && !this.visibleColumns.includes(columnKey)) {
+                        this.visibleColumns.push(columnKey);
+                    }
+                }
+            },
+            immediate: true
+        },
         addSampleTargetProject(newProject) {
             // Update editFormData.sample_project when target project changes
             if (this.showAddModal && this.editFormData) {
@@ -3848,7 +3882,9 @@ const vDemuxSampleInfoEditor = {
             const sample = laneData.sample_rows[uuid];
             const settingsVersions = Object.keys(sample.settings).sort().reverse();
             const latestSettings = sample.settings[settingsVersions[0]];
-            return latestSettings[field];
+            const path = FIELD_CONFIG[field]?.settingsPath;
+            if (!path) return latestSettings[field];
+            return path[0] === '_sample' ? sample[path[1]] : latestSettings[path[0]]?.[path[1]];
         },
         getEditTooltip(lane, uuid, field) {
             // Check if sample is deleted first
@@ -4863,6 +4899,7 @@ const vDemuxSampleInfoEditor = {
                                                             <label class="form-check-label" :for="'col-' + column.key" :class="{ 'text-muted': column.key === 'sample_name' }">
                                                                 {{ column.label }}
                                                                 <span v-if="column.key === 'sample_name'" class="badge bg-secondary ml-1">Required</span>
+                                                                <span v-if="overriddenColumns.includes(column.key)" class="ml-1" title="Has overridden values"><i class="fa fa-edit text-primary"></i></span>
                                                             </label>
                                                         </div>
                                                     </div>
