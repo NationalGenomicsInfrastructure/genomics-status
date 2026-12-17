@@ -16,6 +16,60 @@ from status.util import SafeHandler, normalize_run_setup
 # bcl-convert's own default, written out so samplesheets don't depend on it
 DEFAULT_BARCODE_MISMATCHES = 1
 
+# Fields the editor may change, by request key, and where each one lives:
+# (section of a settings version, key), or ("sample_row", key) for fields on
+# the row itself, which are not versioned
+EDITABLE_FIELDS = {
+    "sample_id": ("per_sample_fields", "Sample_ID"),
+    "sample_name": ("per_sample_fields", "Sample_Name"),
+    "sample_project": ("per_sample_fields", "Sample_Project"),
+    "index": ("per_sample_fields", "index"),
+    "index2": ("per_sample_fields", "index2"),
+    "override_cycles": ("per_sample_fields", "OverrideCycles"),
+    "barcode_mismatches_index1": ("per_sample_fields", "BarcodeMismatchesIndex1"),
+    "barcode_mismatches_index2": ("per_sample_fields", "BarcodeMismatchesIndex2"),
+    "sample_ref": ("other_details", "sample_ref"),
+    "sample_type": ("other_details", "sample_type"),
+    "named_index": ("other_details", "named_index"),
+    "recipe": ("other_details", "recipe"),
+    "operator": ("other_details", "operator"),
+    "index_length": ("other_details", "index_length"),
+    "umi_config": ("other_details", "umi_config"),
+    "library_method": ("other_details", "library_method"),
+    # Sheet-level settings: samples with different values get separate samplesheets
+    "trim_umi": ("raw_samplesheet_settings", "TrimUMI"),
+    "create_fastq_for_index_reads": (
+        "raw_samplesheet_settings",
+        "CreateFastqForIndexReads",
+    ),
+    "mask_short_reads": ("raw_samplesheet_settings", "MaskShortReads"),
+    "minimum_trimmed_read_length": (
+        "raw_samplesheet_settings",
+        "MinimumTrimmedReadLength",
+    ),
+    "control": ("sample_row", "control"),
+    "description": ("sample_row", "description"),
+    "project_id": ("sample_row", "project_id"),
+    "project_name": ("sample_row", "project_name"),
+}
+
+# Overrides are keyed by the field's own name, whatever section it lives in
+OVERRIDE_SECTIONS = {
+    key: section for section, key in EDITABLE_FIELDS.values() if section != "sample_row"
+}
+
+SETTINGS_SECTIONS = ("per_sample_fields", "other_details", "raw_samplesheet_settings")
+
+# Overriding one of these gives the sample new OverrideCycles and index lengths
+CYCLE_INPUTS = {"index", "index2", "recipe", "umi_config"}
+CYCLE_OUTPUTS = {"OverrideCycles", "index_length"}
+
+# Each barcode mismatch setting, and the index it applies to
+BARCODE_MISMATCH_INDEXES = {
+    "BarcodeMismatchesIndex1": "index",
+    "BarcodeMismatchesIndex2": "index2",
+}
+
 
 def _has_index2_read(override_cycles):
     """Return True if an OverrideCycles string includes an Index2 read.
@@ -1077,8 +1131,32 @@ class DemuxSampleInfoDataHandler(SafeHandler):
                 run_setup, recipe, index_lengths, umi_config
             )
 
-        # Build the sample row structure
-        sample_row = {
+        calculated = {
+            "other_details": {
+                "named_index": named_index,
+                "operator": sample_in_lane["operator"],
+                "recipe": sample_in_lane["recipe"],
+                "sample_ref": sample_in_lane["sample_ref"],
+                "sample_type": sample_classification["sample_type"],
+                "index_length": sample_classification["index_length"],
+                "umi_config": sample_classification["umi_config"],
+                "config_sources": config_sources,
+                "library_method": library_method or "",
+                "project_id": project_id or "",
+            },
+            "per_sample_fields": {
+                "Lane": sample_in_lane["lane"],
+                "Sample_ID": f"Sample_{self._strip_sample_id(sample_in_lane['sample_id'])}",
+                "index": index_1,
+                "index2": index_2,
+                "OverrideCycles": override_cycles,
+                "Sample_Name": sample_in_lane["sample_name"],
+                "Sample_Project": sample_in_lane["sample_project"],
+            },
+            "raw_samplesheet_settings": copy.deepcopy(bcl_convert_settings),
+        }
+
+        return {
             "last_modified": timestamp,
             "library_method": library_method or "",
             "project_id": project_id or "",
@@ -1087,43 +1165,11 @@ class DemuxSampleInfoDataHandler(SafeHandler):
             "description": sample_in_lane["description"],
             "flowcell_id": sample_in_lane["flowcell_id"],
             "settings": {
-                timestamp: {
-                    "other_details": {
-                        "named_index": named_index,
-                        "operator": sample_in_lane["operator"],
-                        "recipe": sample_in_lane["recipe"],
-                        "sample_ref": sample_in_lane["sample_ref"],
-                        "sample_type": sample_classification["sample_type"],
-                        "index_length": sample_classification["index_length"],
-                        "umi_config": sample_classification["umi_config"],
-                        "config_sources": config_sources,
-                        "library_method": library_method or "",
-                        "project_id": project_id or "",
-                    },
-                    "per_sample_fields": {
-                        "Lane": sample_in_lane["lane"],
-                        "Sample_ID": f"Sample_{self._strip_sample_id(sample_in_lane['sample_id'])}",
-                        "index": index_1,
-                        "index2": index_2,
-                        "OverrideCycles": override_cycles,
-                        "Sample_Name": sample_in_lane["sample_name"],
-                        "Sample_Project": sample_in_lane["sample_project"],
-                    },
-                    "raw_samplesheet_settings": bcl_convert_settings,
-                }
+                timestamp: self._new_settings_version(
+                    calculated, {}, metadata.get("run_setup", "")
+                )
             },
         }
-
-        # Calculate and store Stage 2 samplesheet settings
-        settings_entry = sample_row["settings"][timestamp]
-        samplesheet_settings = self._calculate_samplesheet_settings(
-            bcl_convert_settings,
-            settings_entry["other_details"],
-            settings_entry["per_sample_fields"],
-        )
-        settings_entry["samplesheet_settings"] = samplesheet_settings
-
-        return sample_row
 
     def _create_calculated_lanes(self, lanes_with_samples, timestamp, metadata):
         """Create the calculated lanes structure with sample rows.
@@ -1245,37 +1291,161 @@ class DemuxSampleInfoDataHandler(SafeHandler):
 
         return bcl_settings_filtered
 
-    def _update_sample_samplesheet_settings(self, sample, latest_settings_key):
-        """Update samplesheet_settings for a single sample.
+    @staticmethod
+    def _settings_layers(version, default_raw_settings=None):
+        """Return copies of a settings version's calculated sections and overrides.
 
-        This mutates the sample dict in place by recalculating and updating
-        the samplesheet_settings field.
+        A version holds the values calculated from LIMS and the configuration
+        under "calculated", and the expert's edits under "overrides", keyed by
+        field name. Versions written before overrides existed only hold the
+        sections, which then count as calculated.
+        """
+        if "calculated" in version:
+            calculated = version["calculated"]
+            overrides = version.get("overrides", {})
+        else:
+            calculated = {s: version[s] for s in SETTINGS_SECTIONS if s in version}
+            overrides = {}
+        calculated = copy.deepcopy(calculated)
+        calculated.setdefault("per_sample_fields", {})
+        calculated.setdefault("other_details", {})
+        # Backfill raw_samplesheet_settings for versions written before it
+        # existed - downstream tools require it to be present
+        if "raw_samplesheet_settings" not in calculated:
+            calculated["raw_samplesheet_settings"] = copy.deepcopy(
+                default_raw_settings or {}
+            )
+        return calculated, copy.deepcopy(overrides)
+
+    def _effective_sections(self, calculated, overrides, run_setup, skip=None):
+        """Return the sections a sample ends up with once its overrides apply.
+
+        Each override replaces its calculated value. Overridden indexes,
+        recipe or UMI position give new OverrideCycles and index lengths,
+        unless those are overridden too.
 
         Args:
-            sample: Sample dict from calculated_lanes
-            latest_settings_key: The timestamp key for the latest settings version
+            calculated: Calculated sections of a settings version
+            overrides: Overrides of that version
+            run_setup: The run's run_setup, for OverrideCycles
+            skip: An override to leave out, to find the value it replaces
         """
-        latest_settings = sample["settings"][latest_settings_key]
+        active = {key: o["value"] for key, o in overrides.items() if key != skip}
+        sections = copy.deepcopy(calculated)
+        for key, value in active.items():
+            if key not in CYCLE_OUTPUTS:
+                sections[OVERRIDE_SECTIONS[key]][key] = value
 
-        samplesheet_settings = self._calculate_samplesheet_settings(
-            latest_settings.get("raw_samplesheet_settings", {}),
-            latest_settings.get("other_details", {}),
-            latest_settings.get("per_sample_fields", {}),
+        if CYCLE_INPUTS & active.keys():
+            self._calculate_cycles(sections, run_setup)
+        for key in CYCLE_OUTPUTS & active.keys():
+            sections[OVERRIDE_SECTIONS[key]][key] = active[key]
+        return sections
+
+    def _calculate_cycles(self, sections, run_setup):
+        """Set index lengths and OverrideCycles from the sample's indexes,
+        recipe and UMI position, in place."""
+        fields = sections["per_sample_fields"]
+        details = sections["other_details"]
+        index_lengths = [
+            len(fields.get("index") or ""),
+            len(fields.get("index2") or ""),
+        ]
+        details["index_length"] = index_lengths
+        fields["OverrideCycles"] = self._generate_override_cycles(
+            run_setup,
+            details.get("recipe", ""),
+            index_lengths,
+            details.get("umi_config"),
         )
 
-        # Direct mutation - update the sample dict
-        sample["settings"][latest_settings_key]["samplesheet_settings"] = (
-            samplesheet_settings
+    def _sheet_settings(self, calculated, overrides, sections, skip=None):
+        """Return the sheet-level settings of a sample.
+
+        Stage 2 rules run on the calculated settings, then overridden settings
+        replace theirs, so a rule never undoes an expert's edit.
+        """
+        settings = self._calculate_samplesheet_settings(
+            calculated.get("raw_samplesheet_settings", {}),
+            sections.get("other_details", {}),
+            sections.get("per_sample_fields", {}),
+        )
+        for key, override in overrides.items():
+            if key != skip and OVERRIDE_SECTIONS[key] == "raw_samplesheet_settings":
+                settings[key] = override["value"]
+        return {k: v for k, v in settings.items() if v is not None and v != "EXCLUDE"}
+
+    def _version_sheet_settings(self, version):
+        """Return the sheet-level settings of a stored settings version."""
+        if "calculated" in version:
+            return self._sheet_settings(
+                version["calculated"], version.get("overrides", {}), version
+            )
+        return self._calculate_samplesheet_settings(
+            version.get("raw_samplesheet_settings", {}),
+            version.get("other_details", {}),
+            version.get("per_sample_fields", {}),
         )
 
-    def _recalculate_all_samplesheet_settings(self, calculated_lanes):
-        """Recalculate samplesheet_settings for all samples in all lanes.
+    def _calculated_value(self, calculated, overrides, key, run_setup):
+        """Return the value a field would have without its override."""
+        sections = self._effective_sections(calculated, overrides, run_setup, key)
+        section = OVERRIDE_SECTIONS[key]
+        if section == "raw_samplesheet_settings":
+            return self._sheet_settings(calculated, overrides, sections, key).get(key)
+        value = sections[section].get(key)
+        if value is None and key in BARCODE_MISMATCH_INDEXES:
+            # The value the samplesheet would get: from the rules, else the
+            # default for a row with that index
+            sheet_value = self._sheet_settings(calculated, overrides, sections).get(key)
+            index = sections["per_sample_fields"].get(BARCODE_MISMATCH_INDEXES[key])
+            if sheet_value is not None:
+                value = sheet_value
+            elif index:
+                value = DEFAULT_BARCODE_MISMATCHES
+        return value
 
-        This should be called when the document is updated,
-        to ensure the stored samplesheet_settings reflect the current Stage 2 rules.
+    def _new_settings_version(self, calculated, overrides, run_setup):
+        """Build a settings version from its calculated sections and overrides.
+
+        Besides the two layers, the version stores the values that apply, in
+        the sections the editor and samplesheet generation read, and per
+        override the calculated value it replaces now. "changed" marks an
+        override whose calculated value is no longer the one the expert saw,
+        after a reupload or a configuration change.
+        """
+        version = {"calculated": calculated, "overrides": overrides}
+        version.update(self._effective_sections(calculated, overrides, run_setup))
+        version["samplesheet_settings"] = self._version_sheet_settings(version)
+        version["override_status"] = {}
+        for key, override in overrides.items():
+            current = self._calculated_value(calculated, overrides, key, run_setup)
+            version["override_status"][key] = {
+                "calculated": current,
+                "changed": current != override.get("replaced"),
+            }
+        return version
+
+    def _refresh_settings_version(self, version, run_setup):
+        """Recalculate the stored values of a settings version in place."""
+        if "calculated" in version:
+            version.update(
+                self._new_settings_version(
+                    *self._settings_layers(version), run_setup=run_setup
+                )
+            )
+        else:
+            version["samplesheet_settings"] = self._version_sheet_settings(version)
+
+    def _recalculate_all_samplesheet_settings(self, calculated_lanes, run_setup=""):
+        """Recalculate the stored settings of every sample's latest version.
+
+        This should be called when the document is updated, so the stored
+        values reflect the current Stage 2 rules and overrides.
 
         Args:
             calculated_lanes: Dictionary of calculated lanes with sample data
+            run_setup: The run's run_setup, for OverrideCycles
 
         Returns:
             None (modifies calculated_lanes in place)
@@ -1292,8 +1462,8 @@ class DemuxSampleInfoDataHandler(SafeHandler):
                 settings_versions = sorted(sample["settings"].keys(), reverse=True)
                 if settings_versions:
                     try:
-                        self._update_sample_samplesheet_settings(
-                            sample, settings_versions[0]
+                        self._refresh_settings_version(
+                            sample["settings"][settings_versions[0]], run_setup
                         )
                     except Exception:
                         logging.exception(
@@ -1372,12 +1542,8 @@ class DemuxSampleInfoDataHandler(SafeHandler):
 
                 latest_settings = sample["settings"][settings_versions[0]]
 
-                # Use the helper method to calculate samplesheet settings with Stage 2 rules
-                bcl_settings_filtered = self._calculate_samplesheet_settings(
-                    latest_settings.get("raw_samplesheet_settings", {}),
-                    latest_settings.get("other_details", {}),
-                    latest_settings.get("per_sample_fields", {}),
-                )
+                # Sheet-level settings after Stage 2 rules and overrides
+                bcl_settings_filtered = self._version_sheet_settings(latest_settings)
 
                 # Extract per-sample barcode mismatch settings before grouping
                 # These should not affect which samplesheet a sample goes into
@@ -1582,7 +1748,10 @@ class DemuxSampleInfoDataHandler(SafeHandler):
                 if not settings_versions:
                     continue
                 latest = sample_row["settings"][settings_versions[0]]
-                per_sample = latest.get("per_sample_fields", {})
+                # Match on the values from LIMS, so a sample whose ID or
+                # index an expert overrode is still found
+                calculated, _ = self._settings_layers(latest)
+                per_sample = calculated["per_sample_fields"]
 
                 # Strip "Sample_" prefix from Sample_ID to match CSV format
                 sample_id = self._strip_sample_id(per_sample.get("Sample_ID", ""))
@@ -1805,7 +1974,7 @@ class DemuxSampleInfoDataHandler(SafeHandler):
             ].items():
                 latest_ts = max(candidate_row["settings"].keys())
                 latest = candidate_row["settings"][latest_ts]
-                if latest["per_sample_fields"]["Lane"] == int(lane_key):
+                if str(latest["per_sample_fields"]["Lane"]) == lane_key:
                     if (
                         self._strip_sample_id(
                             latest["per_sample_fields"].get("Sample_ID", "")
@@ -1824,7 +1993,15 @@ class DemuxSampleInfoDataHandler(SafeHandler):
                 existing_row = document["calculated"]["lanes"][lane_key]["sample_rows"][
                     old_uuid
                 ]
-                existing_row["settings"].update(copy.deepcopy(new_settings_entry))
+                # The new calculated values keep the expert's overrides
+                previous = existing_row["settings"][max(existing_row["settings"])]
+                _, overrides = self._settings_layers(previous)
+                for new_ts, new_version in new_settings_entry.items():
+                    existing_row["settings"][new_ts] = self._new_settings_version(
+                        copy.deepcopy(new_version["calculated"]),
+                        copy.deepcopy(overrides),
+                        metadata["run_setup"],
+                    )
                 existing_row["last_modified"] = timestamp
                 updated_uuids.add(old_uuid)
 
@@ -1847,7 +2024,7 @@ class DemuxSampleInfoDataHandler(SafeHandler):
                         )
                         == sample_id
                     )
-                    and latest["per_sample_fields"]["Lane"] == int(lane_key)
+                    and str(latest["per_sample_fields"]["Lane"]) == lane_key
                     and latest["per_sample_fields"].get("index", "") == key[2]
                     and latest["per_sample_fields"].get("index2", "") == key[3]
                 ):
@@ -1888,7 +2065,9 @@ class DemuxSampleInfoDataHandler(SafeHandler):
 
         # 6) Recalculate and regenerate samplesheets
         calculated_lanes = document.get("calculated", {}).get("lanes", {})
-        self._recalculate_all_samplesheet_settings(calculated_lanes)
+        self._recalculate_all_samplesheet_settings(
+            calculated_lanes, document["metadata"].get("run_setup", "")
+        )
         samplesheets = self._generate_samplesheets(
             flowcell_id, calculated_lanes, document.get("samplesheets")
         )
@@ -2193,53 +2372,6 @@ class DemuxSampleInfoDataHandler(SafeHandler):
             # raw_samplesheet_settings for samples that lack it
             default_raw_settings, _ = self._build_bcl_convert_settings()
 
-            # Define which fields are allowed to be edited
-            # Fields are mapped to their location in the settings structure
-            # Format: "field_key": ("section", "actual_key") or ("sample_row", "field_name") for top-level fields
-            allowed_fields = {
-                # per_sample_fields
-                "sample_id": ("per_sample_fields", "Sample_ID"),
-                "sample_name": ("per_sample_fields", "Sample_Name"),
-                "sample_project": ("per_sample_fields", "Sample_Project"),
-                "index": ("per_sample_fields", "index"),
-                "index2": ("per_sample_fields", "index2"),
-                "override_cycles": ("per_sample_fields", "OverrideCycles"),
-                # other_details
-                "sample_ref": ("other_details", "sample_ref"),
-                "sample_type": ("other_details", "sample_type"),
-                "named_index": ("other_details", "named_index"),
-                "recipe": ("other_details", "recipe"),
-                "operator": ("other_details", "operator"),
-                "index_length": ("other_details", "index_length"),
-                "umi_config": ("other_details", "umi_config"),
-                "library_method": ("other_details", "library_method"),
-                # raw_samplesheet_settings (lane-wide settings that apply to grouped samples)
-                "trim_umi": ("raw_samplesheet_settings", "TrimUMI"),
-                "create_fastq_for_index_reads": (
-                    "raw_samplesheet_settings",
-                    "CreateFastqForIndexReads",
-                ),
-                "mask_short_reads": ("raw_samplesheet_settings", "MaskShortReads"),
-                "minimum_trimmed_read_length": (
-                    "raw_samplesheet_settings",
-                    "MinimumTrimmedReadLength",
-                ),
-                # BarcodeMismatchesIndex1/2 are now per-sample fields
-                "barcode_mismatches_index1": (
-                    "per_sample_fields",
-                    "BarcodeMismatchesIndex1",
-                ),
-                "barcode_mismatches_index2": (
-                    "per_sample_fields",
-                    "BarcodeMismatchesIndex2",
-                ),
-                # sample_row level (top level of sample, not in settings)
-                "control": ("sample_row", "control"),
-                "description": ("sample_row", "description"),
-                "project_id": ("sample_row", "project_id"),
-                "project_name": ("sample_row", "project_name"),
-            }
-
             # Fetch the existing document
             try:
                 document = self._fetch_document_by_flowcell_id(flowcell_id)
@@ -2277,6 +2409,9 @@ class DemuxSampleInfoDataHandler(SafeHandler):
             timestamp = datetime.datetime.now(datetime.UTC).isoformat(
                 timespec="milliseconds"
             )
+
+            run_setup = document.get("metadata", {}).get("run_setup", "")
+            editor = self.get_current_user().email if self.get_current_user() else None
 
             # Track which samples were changed
             modified_samples = set()
@@ -2349,9 +2484,10 @@ class DemuxSampleInfoDataHandler(SafeHandler):
                             "settings": {},
                         }
 
-                        # Create initial settings structure with defaults
-                        # These will be overwritten by edited_fields below
-                        new_settings = {
+                        # A manually added sample has no LIMS row: the values
+                        # typed for it are its calculated values, and only
+                        # later edits become overrides
+                        calculated = {
                             "per_sample_fields": {
                                 "Lane": int(lane_key),
                                 "Sample_ID": sample_uuid,
@@ -2378,6 +2514,7 @@ class DemuxSampleInfoDataHandler(SafeHandler):
                                 default_raw_settings
                             ),
                         }
+                        overrides = {}
 
                         # Add the sample row to the lane
                         document["calculated"]["lanes"][lane_key]["sample_rows"][
@@ -2395,21 +2532,19 @@ class DemuxSampleInfoDataHandler(SafeHandler):
                         )
                         latest_version = settings_versions[0]
                         latest_settings = sample_row["settings"][latest_version]
+                        calculated, overrides = self._settings_layers(
+                            latest_settings, default_raw_settings
+                        )
 
-                        # Create a deep copy of the latest settings for the new version
-                        new_settings = copy.deepcopy(latest_settings)
-
-                        # Backfill raw_samplesheet_settings if it is missing from the
-                        # stored version (e.g. documents created before the field
-                        # existed) - downstream tools require it to be present
-                        if "raw_samplesheet_settings" not in new_settings:
-                            new_settings["raw_samplesheet_settings"] = copy.deepcopy(
-                                default_raw_settings
-                            )
-
-                    # Apply edits to the appropriate sections
+                    # Apply edits: to the calculated values of a new sample,
+                    # as overrides of an existing one
+                    edited_keys = []
+                    # Overrides the expert keeps after their calculated value
+                    # changed: they get the current calculated value, which
+                    # clears their flag
+                    kept_keys = edited_fields.get("acknowledge_overrides") or []
                     for field_key, new_value in edited_fields.items():
-                        if field_key not in allowed_fields:
+                        if field_key not in EDITABLE_FIELDS:
                             # Skip fields that aren't in the allowed list
                             continue
 
@@ -2424,14 +2559,53 @@ class DemuxSampleInfoDataHandler(SafeHandler):
                         # Validate the value (especially for raw_samplesheet_settings)
                         validate_bcl_setting(field_key, new_value)
 
-                        section, actual_key = allowed_fields[field_key]
+                        section, actual_key = EDITABLE_FIELDS[field_key]
 
-                        # Handle sample_row level fields (not in settings)
                         if section == "sample_row":
+                            # Fields on the row itself are not versioned
                             sample_row[actual_key] = new_value
-                        # Handle settings level fields
-                        elif section in new_settings:
-                            new_settings[section][actual_key] = new_value
+                        elif is_new_sample:
+                            calculated[section][actual_key] = new_value
+                        elif new_value is None:
+                            # Resetting a field deletes its override
+                            overrides.pop(actual_key, None)
+                        elif overrides.get(actual_key, {}).get("value") != new_value:
+                            overrides[actual_key] = {
+                                "value": new_value,
+                                "by": editor,
+                                "at": timestamp,
+                            }
+                            edited_keys.append(actual_key)
+
+                    if is_new_sample and CYCLE_INPUTS & {
+                        EDITABLE_FIELDS[key][1]
+                        for key in edited_fields
+                        if key in EDITABLE_FIELDS
+                    }:
+                        self._calculate_cycles(calculated, run_setup)
+
+                    # An override equal to its calculated value is no change.
+                    # The others record the calculated value they replace,
+                    # which flags them when a reupload changes it. Index and
+                    # recipe overrides come first, since OverrideCycles
+                    # follows from them
+                    for key in sorted(edited_keys, key=lambda k: k in CYCLE_OUTPUTS):
+                        current = self._calculated_value(
+                            calculated, overrides, key, run_setup
+                        )
+                        if overrides[key]["value"] == current:
+                            del overrides[key]
+                        else:
+                            overrides[key]["replaced"] = current
+                    for key in kept_keys:
+                        if key in overrides and key not in edited_keys:
+                            overrides[key]["replaced"] = self._calculated_value(
+                                calculated, overrides, key, run_setup
+                            )
+
+                    new_settings = self._new_settings_version(
+                        calculated, overrides, run_setup
+                    )
 
                     # Track the sample ID in appropriate set
                     sample_id = new_settings["per_sample_fields"].get(
@@ -2441,35 +2615,6 @@ class DemuxSampleInfoDataHandler(SafeHandler):
                         added_samples.add(sample_id)
                     else:
                         modified_samples.add(sample_id)
-
-                    # Recalculate OverrideCycles and index_length if recipe or indices were changed
-                    # Check if any relevant fields were edited
-                    relevant_fields = {"recipe", "index", "index2", "umi_config"}
-                    if relevant_fields.intersection(edited_fields.keys()):
-                        run_setup = document.get("metadata", {}).get("run_setup", "")
-                        recipe = new_settings["other_details"].get("recipe", "")
-                        index_1 = new_settings["per_sample_fields"].get("index", "")
-                        index_2 = new_settings["per_sample_fields"].get("index2", "")
-                        umi_config = new_settings["other_details"].get("umi_config")
-
-                        # Calculate index lengths from actual index sequences
-                        index_lengths = [len(index_1), len(index_2)]
-
-                        # Update index_length in other_details as [i7_len, i5_len]
-                        new_settings["other_details"]["index_length"] = [
-                            len(index_1),
-                            len(index_2),
-                        ]
-
-                        # Generate new OverrideCycles
-                        override_cycles = self._generate_override_cycles(
-                            run_setup, recipe, index_lengths, umi_config
-                        )
-
-                        # Update the OverrideCycles field
-                        new_settings["per_sample_fields"]["OverrideCycles"] = (
-                            override_cycles
-                        )
 
                     # Add the new settings version with the current timestamp
                     sample_row["settings"][timestamp] = new_settings
@@ -2530,7 +2675,7 @@ class DemuxSampleInfoDataHandler(SafeHandler):
                 f"Recalculating samplesheet settings for {len(calculated_lanes)} lanes"
             )
             try:
-                self._recalculate_all_samplesheet_settings(calculated_lanes)
+                self._recalculate_all_samplesheet_settings(calculated_lanes, run_setup)
                 logging.debug("Samplesheet settings recalculated successfully")
             except Exception as e:
                 logging.exception(f"Error recalculating samplesheet settings: {str(e)}")
