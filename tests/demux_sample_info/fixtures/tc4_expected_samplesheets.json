@@ -183,7 +183,8 @@
         "index2": "",
         "Sample_Project": "C__Bergkvist_25_01",
         "OverrideCycles": "R1:Y151;I1:I8N2;I2:N10;R2:Y151",
-        "BarcodeMismatchesIndex1": 0
+        "BarcodeMismatchesIndex1": 0,
+        "BarcodeMismatchesIndex2": ""
       },
       {
         "Lane": "1",
@@ -193,7 +194,8 @@
         "index2": "",
         "Sample_Project": "C__Bergkvist_25_01",
         "OverrideCycles": "R1:Y151;I1:I8N2;I2:N10;R2:Y151",
-        "BarcodeMismatchesIndex1": 0
+        "BarcodeMismatchesIndex1": 0,
+        "BarcodeMismatchesIndex2": ""
       },
       {
         "Lane": "1",
@@ -203,7 +205,8 @@
         "index2": "",
         "Sample_Project": "C__Bergkvist_25_01",
         "OverrideCycles": "R1:Y151;I1:I8N2;I2:N10;R2:Y151",
-        "BarcodeMismatchesIndex1": 0
+        "BarcodeMismatchesIndex1": 0,
+        "BarcodeMismatchesIndex2": ""
       },
       {
         "Lane": "1",
@@ -213,7 +216,8 @@
         "index2": "",
         "Sample_Project": "C__Bergkvist_25_01",
         "OverrideCycles": "R1:Y151;I1:I8N2;I2:N10;R2:Y151",
-        "BarcodeMismatchesIndex1": 0
+        "BarcodeMismatchesIndex1": 0,
+        "BarcodeMismatchesIndex2": ""
       },
       {
         "Lane": "1",
@@ -223,7 +227,8 @@
         "index2": "",
         "Sample_Project": "C__Bergkvist_25_01",
         "OverrideCycles": "R1:Y151;I1:I8N2;I2:N10;R2:Y151",
-        "BarcodeMismatchesIndex1": 0
+        "BarcodeMismatchesIndex1": 0,
+        "BarcodeMismatchesIndex2": ""
       },
       {
         "Lane": "1",
@@ -233,7 +238,8 @@
         "index2": "",
         "Sample_Project": "C__Bergkvist_25_01",
         "OverrideCycles": "R1:Y151;I1:I8N2;I2:N10;R2:Y151",
-        "BarcodeMismatchesIndex1": 0
+        "BarcodeMismatchesIndex1": 0,
+        "BarcodeMismatchesIndex2": ""
       },
       {
         "Lane": "1",
@@ -243,7 +249,8 @@
         "index2": "",
         "Sample_Project": "C__Bergkvist_25_01",
         "OverrideCycles": "R1:Y151;I1:I8N2;I2:N10;R2:Y151",
-        "BarcodeMismatchesIndex1": 0
+        "BarcodeMismatchesIndex1": 0,
+        "BarcodeMismatchesIndex2": ""
       }
     ]
   }
