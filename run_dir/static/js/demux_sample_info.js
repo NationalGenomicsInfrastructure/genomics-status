@@ -4109,7 +4109,7 @@ const vDemuxSampleInfoEditor = {
             // Track the history for each field
             Object.entries(fieldPaths).forEach(([displayName, path]) => {
                 const changes = [];
-                let previousValue = undefined;
+                let previousKey = undefined;
                 settingsVersions.forEach(timestamp => {
                     const settings = sample.settings[timestamp];
                     let currentValue;
@@ -4121,14 +4121,17 @@ const vDemuxSampleInfoEditor = {
                         const section = settings[path[0]];
                         currentValue = section?.[path[1]];
                     }
-                    // Only track if value changed
-                    if (currentValue !== previousValue) {
+                    // Only track if value changed. Compare serialized values so
+                    // lists and objects are compared by content, and always keep
+                    // the first version so a value set later shows as a change.
+                    const currentKey = JSON.stringify(currentValue ?? null);
+                    if (currentKey !== previousKey) {
                         changes.push({
                             timestamp: timestamp,
                             value: currentValue === undefined || currentValue === null ? '(not set)' : currentValue,
                             rawValue: currentValue
                         });
-                        previousValue = currentValue;
+                        previousKey = currentKey;
                     }
                 });
                 // Only include fields that actually changed (more than 1 value)
