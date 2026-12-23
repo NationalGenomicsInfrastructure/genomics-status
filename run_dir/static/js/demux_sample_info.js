@@ -847,8 +847,63 @@ const ConfigInspectModal = {
 };
 
 /**
+ * OverrideNote Component
+ *
+ * Shown under a form field whose saved value overrides the calculated one:
+ * the calculated value, a reset button and, when the calculated value changed
+ * after the override was saved, a button to keep the override anyway.
+ *
+ * @component
+ * @emits reset - Emitted to put the calculated value back in the field
+ * @emits keep - Emitted to keep the override and clear its flag
+ */
+const OverrideNote = {
+    name: 'OverrideNote',
+    props: {
+        info: { type: Object, required: true },
+        currentValue: { default: null }
+    },
+    emits: ['reset', 'keep'],
+    computed: {
+        // Saving an empty value also removes the override
+        isReset() {
+            return this.currentValue == null || this.currentValue === (this.info.calculated ?? null);
+        }
+    },
+    methods: {
+        format(value) {
+            if (value === null || value === undefined || value === '') return '(none)';
+            if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+            if (typeof value === 'object') return JSON.stringify(value);
+            return String(value);
+        }
+    },
+    template: /*html*/`
+        <div class="small mt-1" :class="info.changed && !info.kept ? 'text-danger' : 'text-muted'">
+            <!-- Icons sit in spans, which Vue can remove after Font Awesome
+                 has swapped the <i> for an <svg> -->
+            <template v-if="isReset">
+                <span key="reset"><i class="fa fa-undo"></i></span> Back to the calculated value when you save.
+            </template>
+            <template v-else>
+                <span v-if="info.changed && !info.kept" key="changed"><i class="fa fa-exclamation-triangle"></i></span>
+                <span v-else key="override"><i class="fa fa-edit"></i></span>
+                Overridden<span v-if="info.by"> by {{ info.by }}</span>.
+                Calculated: <code>{{ format(info.calculated) }}</code>{{ ' ' }}
+                <span v-if="info.changed && !info.kept">(changed since the override was saved)</span>
+                <button type="button" class="btn btn-link btn-sm p-0 ml-1 align-baseline" @click="$emit('reset')">Reset</button>
+                <template v-if="info.changed">
+                    <span v-if="info.kept" class="ml-1"><i class="fa fa-check"></i> Kept when you save</span>
+                    <button v-else type="button" class="btn btn-link btn-sm p-0 ml-1 align-baseline" @click="$emit('keep')">Keep override</button>
+                </template>
+            </template>
+        </div>
+    `
+};
+
+/**
  * SampleFormFields Component
- * 
+ *
  * Dynamically generates form fields based on FIELD_CONFIG.
  * Handles all common sample fields and BCLConvert settings.
  * 
@@ -857,6 +912,9 @@ const ConfigInspectModal = {
  */
 const SampleFormFields = {
     name: 'SampleFormFields',
+    components: {
+        OverrideNote
+    },
     props: {
         modelValue: {
             type: Object,
@@ -870,8 +928,19 @@ const SampleFormFields = {
         isNewSample: {
             type: Boolean,
             default: false
+        },
+        // Saved overrides of the sample, by field key (see getOverrideInfo)
+        overrides: {
+            type: Object,
+            default: () => ({})
+        },
+        // Placeholders showing the calculated value of empty fields, by field key
+        fieldHints: {
+            type: Object,
+            default: () => ({})
         }
     },
+    emits: ['update:modelValue', 'keep-override'],
     computed: {
         formData: {
             get() {
@@ -909,6 +978,9 @@ const SampleFormFields = {
                 [fieldName]: value
             });
         },
+        resetField(field) {
+            this.updateField(field.key, this.overrides[field.key].calculated ?? null);
+        },
         sanitizeIndex(value) {
             return value.toUpperCase().replace(/[^ACGT]/g, '');
         },
@@ -936,7 +1008,7 @@ const SampleFormFields = {
             if (this.mode === 'bulk') {
                 return 'Leave empty to keep existing';
             }
-            return field.formField.placeholder || '';
+            return this.fieldHints[field.key] || field.formField.placeholder || '';
         },
         getRadioLabel(type) {
             if (this.mode === 'bulk' && type === 'default') {
@@ -993,6 +1065,8 @@ const SampleFormFields = {
                         :placeholder="getFieldPlaceholder(field)">
                     <small v-if="getHelpText(field)" class="form-text text-muted">{{ getHelpText(field) }}</small>
                     <span v-if="field.key === 'override_cycles'" class="text-muted small">{{ getOverrideCyclesLabel() }}</span>
+                    <override-note v-if="overrides[field.key]" :info="overrides[field.key]" :current-value="formData[field.key]"
+                        @reset="resetField(field)" @keep="$emit('keep-override', field.key)" />
                 </div>
 
                 <!-- Select dropdown -->
@@ -1010,6 +1084,8 @@ const SampleFormFields = {
                         </option>
                     </select>
                     <small v-if="getHelpText(field)" class="form-text text-muted">{{ getHelpText(field) }}</small>
+                    <override-note v-if="overrides[field.key]" :info="overrides[field.key]" :current-value="formData[field.key]"
+                        @reset="resetField(field)" @keep="$emit('keep-override', field.key)" />
                 </div>
             </template>
 
@@ -1043,6 +1119,8 @@ const SampleFormFields = {
                             </label>
                         </div>
                     </div>
+                    <override-note v-if="overrides[field.key]" :info="overrides[field.key]" :current-value="formData[field.key]"
+                        @reset="resetField(field)" @keep="$emit('keep-override', field.key)" />
                 </div>
 
                 <!-- Number inputs -->
@@ -1057,8 +1135,10 @@ const SampleFormFields = {
                         @input="updateField(field.key, $event.target.value ? Number($event.target.value) : null)"
                         :min="field.formField.min"
                         :max="field.formField.max"
-                        :placeholder="mode === 'bulk' ? getFieldPlaceholder(field) : field.formField.placeholder">
+                        :placeholder="getFieldPlaceholder(field)">
                     <small v-if="getHelpText(field)" class="form-text text-muted">{{ getHelpText(field) }}</small>
+                    <override-note v-if="overrides[field.key]" :info="overrides[field.key]" :current-value="formData[field.key]"
+                        @reset="resetField(field)" @keep="$emit('keep-override', field.key)" />
                 </div>
             </template>
         </div>
@@ -1122,6 +1202,10 @@ const SampleTable = {
         getActionButtonsConfig: {
             type: Function,
             required: true
+        },
+        getOverrideInfo: {
+            type: Function,
+            required: true
         }
     },
     template: /*html*/`
@@ -1143,6 +1227,12 @@ const SampleTable = {
                             <code v-if="isCodeFormattedColumn(columnKey)">{{ formatCellValue(sample[columnKey], columnKey) }}</code>
                             <span v-else>{{ formatCellValue(sample[columnKey], columnKey) }}</span>
                             <span v-if="columnKey === 'sample_name' && sample.deleted" class="badge bg-danger ml-2">DELETED</span>
+                            <!-- Font Awesome swaps each <i> for an <svg>, so the
+                                 conditions sit on wrapping spans that Vue can remove -->
+                            <template v-if="getOverrideInfo(lane, sample.uuid, columnKey)">
+                                <span v-if="getOverrideInfo(lane, sample.uuid, columnKey).changed" key="changed" class="ml-1"><i class="fa fa-exclamation-triangle text-danger"></i></span>
+                                <span v-else key="override" class="ml-1"><i class="fa fa-edit text-primary"></i></span>
+                            </template>
                         </td>
                         <td>
                             <button
@@ -1239,6 +1329,10 @@ const ProjectLaneCard = {
         getActionButtonsConfig: {
             type: Function,
             required: true
+        },
+        getOverrideInfo: {
+            type: Function,
+            required: true
         }
     },
     template: /*html*/`
@@ -1269,6 +1363,7 @@ const ProjectLaneCard = {
                     :is-code-formatted-column="isCodeFormattedColumn"
                     :format-cell-value="formatCellValue"
                     :get-action-buttons-config="getActionButtonsConfig"
+                    :get-override-info="getOverrideInfo"
                     @openConfigModal="(sample, lane) => $emit('openConfigModal', sample, lane)"
                     @openEditModal="(lane, uuid) => $emit('openEditModal', lane, uuid)">
                 </sample-table>
@@ -1293,6 +1388,7 @@ const ProjectLaneCard = {
                             :is-code-formatted-column="isCodeFormattedColumn"
                             :format-cell-value="formatCellValue"
                             :get-action-buttons-config="getActionButtonsConfig"
+                            :get-override-info="getOverrideInfo"
                             @openConfigModal="(sample, lane) => $emit('openConfigModal', sample, lane)"
                             @openEditModal="(lane, uuid) => $emit('openEditModal', lane, uuid)">
                         </sample-table>
@@ -1311,9 +1407,17 @@ const EditSampleModal = {
         lane: String,
         uuid: String,
         fieldHistory: Object,
-        formData: Object
+        formData: Object,
+        overrides: {
+            type: Object,
+            default: () => ({})
+        },
+        fieldHints: {
+            type: Object,
+            default: () => ({})
+        }
     },
-    emits: ['close', 'save', 'delete', 'update:formData'],
+    emits: ['close', 'save', 'delete', 'update:formData', 'keep-override'],
     components: {
              SampleFormFields
     },
@@ -1435,6 +1539,9 @@ const EditSampleModal = {
                         <SampleFormFields
                             v-model="localFormData"
                             :is-new-sample="false"
+                            :overrides="overrides"
+                            :field-hints="fieldHints"
+                            @keep-override="key => $emit('keep-override', key)"
                             mode="edit" />
                     </div>
                     <div class="modal-footer">
@@ -2546,6 +2653,76 @@ const vDemuxSampleInfoEditor = {
                 return acc;
             }, {});
         },
+        // Saved overrides of the sample in the edit modal, by field key
+        editOverrides() {
+            const result = {};
+            if (!this.showEditModal || !this.editModalUuid) return result;
+            for (const fieldKey of Object.keys(FIELD_CONFIG)) {
+                const info = this.getOverrideInfo(this.editModalLane, this.editModalUuid, fieldKey);
+                if (info) result[fieldKey] = info;
+            }
+            return result;
+        },
+        // Placeholders with the calculated barcode mismatches, shown when the
+        // field is empty
+        editFieldHints() {
+            const hints = {};
+            const sample = this.calculatedLanes[this.editModalLane]?.sample_rows[this.editModalUuid];
+            if (!this.showEditModal || !sample) return hints;
+            const latest = this.getLatestSettings(sample);
+            const mismatchFields = [
+                ['barcode_mismatches_index1', 'BarcodeMismatchesIndex1', 'index'],
+                ['barcode_mismatches_index2', 'BarcodeMismatchesIndex2', 'index2']
+            ];
+            for (const [fieldKey, settingKey, indexKey] of mismatchFields) {
+                // As in the samplesheet: from the rules, else 1 for a row with that index
+                const value = latest.override_status?.[settingKey]?.calculated
+                    ?? latest.samplesheet_settings?.[settingKey]
+                    ?? (latest.per_sample_fields?.[indexKey] ? 1 : null);
+                if (value !== null) hints[fieldKey] = `Calculated: ${value}`;
+            }
+            return hints;
+        },
+        // Samples with overrides whose calculated value changed after they were
+        // saved, and the fields concerned
+        flaggedOverrides() {
+            const labels = {};
+            for (const config of Object.values(FIELD_CONFIG)) {
+                const key = this.overrideKey(config.key);
+                if (key) labels[key] = config.label;
+            }
+            const flagged = [];
+            for (const [lane, laneData] of Object.entries(this.calculatedLanes)) {
+                for (const [uuid, sample] of Object.entries(laneData.sample_rows)) {
+                    if (sample.deleted) continue;
+                    const latest = this.getLatestSettings(sample);
+                    const kept = this.editedData[lane]?.[uuid]?.acknowledge_overrides || [];
+                    const fields = Object.entries(latest.override_status || {})
+                        .filter(([key, status]) => status.changed && !kept.includes(key))
+                        .map(([key]) => labels[key] || key);
+                    if (fields.length > 0) {
+                        const name = latest.per_sample_fields?.Sample_Name || latest.per_sample_fields?.Sample_ID;
+                        flagged.push({ lane, uuid, name, fields });
+                    }
+                }
+            }
+            return flagged;
+        },
+        // Columns where at least one sample has an override
+        overriddenColumns() {
+            const overridden = new Set();
+            for (const laneData of Object.values(this.calculatedLanes)) {
+                for (const sample of Object.values(laneData.sample_rows)) {
+                    if (sample.deleted) continue;
+                    for (const key of Object.keys(this.getLatestSettings(sample).overrides || {})) {
+                        overridden.add(key);
+                    }
+                }
+            }
+            return Object.values(FIELD_CONFIG)
+                .filter(config => overridden.has(this.overrideKey(config.key)))
+                .map(config => config.key);
+        },
         hasChanges() {
             // Check if there are any unsaved changes
             return Object.keys(this.editedData).some(lane => {
@@ -2681,6 +2858,18 @@ const vDemuxSampleInfoEditor = {
         }
     },
     watch: {
+        overriddenColumns: {
+            // Show a column when one of its values gets overridden; the expert
+            // can still hide it again
+            handler(columns, previous = []) {
+                for (const columnKey of columns) {
+                    if (!previous.includes(columnKey) && !this.visibleColumns.includes(columnKey)) {
+                        this.visibleColumns.push(columnKey);
+                    }
+                }
+            },
+            immediate: true
+        },
         addSampleTargetProject(newProject) {
             // Update editFormData.sample_project when target project changes
             if (this.showAddModal && this.editFormData) {
@@ -2996,9 +3185,66 @@ const vDemuxSampleInfoEditor = {
          * @returns {Object} Object with class names as keys and boolean values
          */
         getCellClasses(lane, uuid, columnKey) {
+            const edited = this.isFieldEdited(lane, uuid, columnKey);
+            const override = this.getOverrideInfo(lane, uuid, columnKey);
             return {
-                'bg-info': this.isFieldEdited(lane, uuid, columnKey)
+                'bg-info': edited,
+                'table-warning': !edited && override?.changed && !override.kept
             };
+        },
+
+        /**
+         * The key an override of a field is saved under: the field's name in
+         * its settings section. Fields on the sample row itself have none.
+         * @param {string} fieldKey - The FIELD_CONFIG key
+         * @returns {string|null} The override key
+         */
+        overrideKey(fieldKey) {
+            const path = FIELD_CONFIG[fieldKey]?.settingsPath;
+            return path && path[0] !== '_sample' ? path[1] : null;
+        },
+
+        /**
+         * The saved override of a sample's field, if any
+         * @param {string} lane - The lane number
+         * @param {string} uuid - The sample UUID
+         * @param {string} fieldKey - The FIELD_CONFIG key
+         * @returns {Object|null} {value, by, at, calculated, changed, kept}, where
+         *   changed means the calculated value changed after the override was
+         *   saved, and kept that the expert chose to keep it in unsaved changes
+         */
+        getOverrideInfo(lane, uuid, fieldKey) {
+            const key = this.overrideKey(fieldKey);
+            if (!key) return null;
+            const latest = this.getLatestSettings(this.calculatedLanes[lane]?.sample_rows[uuid]);
+            const override = latest.overrides?.[key];
+            if (!override) return null;
+            const status = latest.override_status?.[key] || {};
+            return {
+                value: override.value,
+                by: override.by,
+                at: override.at,
+                calculated: status.calculated,
+                changed: Boolean(status.changed),
+                kept: (this.editedData[lane]?.[uuid]?.acknowledge_overrides || []).includes(key)
+            };
+        },
+
+        /**
+         * Keep an override whose calculated value changed, which clears its
+         * flag when the changes are saved
+         * @param {string} fieldKey - The FIELD_CONFIG key
+         */
+        acknowledgeOverride(fieldKey) {
+            const lane = this.editModalLane;
+            const uuid = this.editModalUuid;
+            if (!this.editedData[lane]) this.editedData[lane] = {};
+            if (!this.editedData[lane][uuid]) this.editedData[lane][uuid] = {};
+            const kept = this.editedData[lane][uuid].acknowledge_overrides || [];
+            const key = this.overrideKey(fieldKey);
+            if (!kept.includes(key)) {
+                this.editedData[lane][uuid].acknowledge_overrides = [...kept, key];
+            }
         },
 
         /**
@@ -3636,7 +3882,9 @@ const vDemuxSampleInfoEditor = {
             const sample = laneData.sample_rows[uuid];
             const settingsVersions = Object.keys(sample.settings).sort().reverse();
             const latestSettings = sample.settings[settingsVersions[0]];
-            return latestSettings[field];
+            const path = FIELD_CONFIG[field]?.settingsPath;
+            if (!path) return latestSettings[field];
+            return path[0] === '_sample' ? sample[path[1]] : latestSettings[path[0]]?.[path[1]];
         },
         getEditTooltip(lane, uuid, field) {
             // Check if sample is deleted first
@@ -3647,8 +3895,20 @@ const vDemuxSampleInfoEditor = {
                 return `DELETED: ${deletedAt} by ${deletedBy}`;
             }
 
+            if (!this.isFieldEdited(lane, uuid, field)) {
+                const override = this.getOverrideInfo(lane, uuid, field);
+                if (!override) return '';
+                const lines = [
+                    `Overridden by ${override.by || 'unknown'} on ${this.formatTimestamp(override.at)}`,
+                    `Calculated value: ${OverrideNote.methods.format(override.calculated)}`
+                ];
+                if (override.changed && !override.kept) {
+                    lines.push('The calculated value changed after the override was saved. Open Edit to keep or reset the override.');
+                }
+                return lines.join('\n');
+            }
+
             // Generate tooltip text showing before and after values
-            if (!this.isFieldEdited(lane, uuid, field)) return '';
             const originalValue = this.getOriginalValue(lane, uuid, field) || 'N/A';
             const newValue = this.editedData[lane][uuid][field] || 'N/A';
             return `Before: ${originalValue}\nAfter: ${newValue}`;
@@ -3849,7 +4109,7 @@ const vDemuxSampleInfoEditor = {
             // Track the history for each field
             Object.entries(fieldPaths).forEach(([displayName, path]) => {
                 const changes = [];
-                let previousValue = undefined;
+                let previousKey = undefined;
                 settingsVersions.forEach(timestamp => {
                     const settings = sample.settings[timestamp];
                     let currentValue;
@@ -3861,14 +4121,17 @@ const vDemuxSampleInfoEditor = {
                         const section = settings[path[0]];
                         currentValue = section?.[path[1]];
                     }
-                    // Only track if value changed
-                    if (currentValue !== previousValue) {
+                    // Only track if value changed. Compare serialized values so
+                    // lists and objects are compared by content, and always keep
+                    // the first version so a value set later shows as a change.
+                    const currentKey = JSON.stringify(currentValue ?? null);
+                    if (currentKey !== previousKey) {
                         changes.push({
                             timestamp: timestamp,
                             value: currentValue === undefined || currentValue === null ? '(not set)' : currentValue,
                             rawValue: currentValue
                         });
-                        previousValue = currentValue;
+                        previousKey = currentKey;
                     }
                 });
                 // Only include fields that actually changed (more than 1 value)
@@ -4554,6 +4817,23 @@ const vDemuxSampleInfoEditor = {
                                         <small class="text-muted">This comment will be saved in the version history.</small>
                                     </div>
                                 </div>
+                                <!-- Overrides whose calculated value changed -->
+                                <div v-if="flaggedOverrides.length > 0" class="alert alert-warning mt-3">
+                                    <h6 class="alert-heading">
+                                        <i class="fa fa-exclamation-triangle"></i>
+                                        Overridden values to check
+                                    </h6>
+                                    <p class="small mb-2">
+                                        The calculated value under these overrides changed after they were saved, by a reupload or a configuration change.
+                                        Open the sample to keep or reset each override.
+                                    </p>
+                                    <ul class="small mb-0">
+                                        <li v-for="item in flaggedOverrides" :key="item.lane + '_' + item.uuid">
+                                            <a href="#" @click.prevent="openEditModal(item.lane, item.uuid)">Lane {{ item.lane }}: {{ item.name }}</a>
+                                            ({{ item.fields.join(', ') }})
+                                        </li>
+                                    </ul>
+                                </div>
                                 <!-- Column Configuration Menu -->
                                 <div class="card mt-3 mb-4">
                                     <div class="card-header" @click="columnConfigCollapsed = !columnConfigCollapsed" style="cursor: pointer;">
@@ -4622,6 +4902,7 @@ const vDemuxSampleInfoEditor = {
                                                             <label class="form-check-label" :for="'col-' + column.key" :class="{ 'text-muted': column.key === 'sample_name' }">
                                                                 {{ column.label }}
                                                                 <span v-if="column.key === 'sample_name'" class="badge bg-secondary ml-1">Required</span>
+                                                                <span v-if="overriddenColumns.includes(column.key)" class="ml-1" title="Has overridden values"><i class="fa fa-edit text-primary"></i></span>
                                                             </label>
                                                         </div>
                                                     </div>
@@ -4652,6 +4933,7 @@ const vDemuxSampleInfoEditor = {
                                             :is-code-formatted-column="isCodeFormattedColumn"
                                             :format-cell-value="formatCellValue"
                                             :get-action-buttons-config="getActionButtonsConfig"
+                                            :get-override-info="getOverrideInfo"
                                             @openConfigModal="openConfigModal"
                                             @openEditModal="openEditModal">
                                         </project-lane-card>
@@ -4678,6 +4960,7 @@ const vDemuxSampleInfoEditor = {
                                             :is-code-formatted-column="isCodeFormattedColumn"
                                             :format-cell-value="formatCellValue"
                                             :get-action-buttons-config="getActionButtonsConfig"
+                                            :get-override-info="getOverrideInfo"
                                             @openConfigModal="openConfigModal"
                                             @openEditModal="openEditModal">
                                         </project-lane-card>
@@ -4760,6 +5043,9 @@ const vDemuxSampleInfoEditor = {
                         :uuid="editModalUuid"
                         :field-history="fieldHistory"
                         v-model:form-data="editFormData"
+                        :overrides="editOverrides"
+                        :field-hints="editFieldHints"
+                        @keep-override="acknowledgeOverride"
                         @close="closeEditModal"
                         @save="saveEditedSample"
                         @delete="handleDeleteSample" />
